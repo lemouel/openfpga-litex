@@ -5705,7 +5705,7 @@ module BmbToWishbone (
   assign io_output_ADR = ({inputCmd_payload_fragment_address[31 : 12],_zz_io_output_ADR} >>> 2'd2);
   assign io_output_CTI = (beatLast ? ((beatCount == 4'b0000) ? 3'b000 : 3'b111) : 3'b010);
   assign io_output_BTE = 2'b00;
-  assign io_output_SEL = ((inputCmd_payload_fragment_opcode == 1'b1) ? inputCmd_payload_fragment_mask : 4'b1111);
+  assign io_output_SEL = inputCmd_payload_fragment_mask;
   assign io_output_WE = (inputCmd_payload_fragment_opcode == 1'b1);
   assign io_output_DAT_MOSI = inputCmd_payload_fragment_data;
   assign inputCmd_ready = (io_output_ACK && ((inputCmd_payload_fragment_opcode == 1'b1) || beatLast));

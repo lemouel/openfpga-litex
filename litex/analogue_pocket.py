@@ -21,7 +21,7 @@ from replaced_components import (
 )
 from litex.soc.integration.soc import SoCRegion
 
-from litex.soc.interconnect import wishbone
+from litex.soc.interconnect import wishbone, stream
 
 from migen import *
 
@@ -33,6 +33,60 @@ from litex.soc.integration.soc_core import *
 from litex.soc.integration.builder import *
 
 from litex.build.io import DDROutput
+
+class EXT_ROM(Module, AutoCSR):
+    def __init__(self, platform, endianness="big"):
+        pins = platform.request("EXT_ROM")
+        self.bus = bus = wishbone.Interface(data_width=8, adr_width=32)
+        self.specials += Instance("EXT_ROM_SHIM",
+            i_wishbone_CYC = bus.cyc,
+            i_wishbone_STB = bus.stb,
+            i_wishbone_SEL = bus.sel,
+            i_wishbone_WE = bus.we,
+            i_wishbone_ADR = bus.adr,
+            i_wishbone_DAT_I = bus.dat_w,
+            o_wishbone_DAT_O = bus.dat_r,
+            o_wishbone_ACK = bus.ack,
+            o_wishbone_ERR = bus.err,
+
+            o_ext_CYC = pins.CYC,
+            o_ext_STB = pins.STB,
+            o_ext_SEL = pins.SEL,
+            o_ext_WE = pins.WE,
+            o_ext_ADR = pins.ADR,
+            o_ext_DAT_O = pins.DAT_O,
+            i_ext_DAT_I = pins.DAT_I,
+            i_ext_ACK = pins.ACK,
+            i_ext_ERR = pins.ERR
+        )
+        platform.add_source("rtl/cartridge.v")
+
+class EXT_RAM(Module, AutoCSR):
+    def __init__(self, platform, endianness="big"):
+        pins = platform.request("EXT_RAM")
+        self.bus = bus = wishbone.Interface(data_width=8, adr_width=32)
+        self.specials += Instance("EXT_RAM_SHIM",
+            i_wishbone_CYC = bus.cyc,
+            i_wishbone_STB = bus.stb,
+            i_wishbone_SEL = bus.sel,
+            i_wishbone_WE = bus.we,
+            i_wishbone_ADR = bus.adr,
+            i_wishbone_DAT_I = bus.dat_w,
+            o_wishbone_DAT_O = bus.dat_r,
+            o_wishbone_ACK = bus.ack,
+            o_wishbone_ERR = bus.err,
+
+            o_ext_CYC = pins.CYC,
+            o_ext_STB = pins.STB,
+            o_ext_SEL = pins.SEL,
+            o_ext_WE = pins.WE,
+            o_ext_ADR = pins.ADR,
+            o_ext_DAT_O = pins.DAT_O,
+            i_ext_DAT_I = pins.DAT_I,
+            i_ext_ACK = pins.ACK,
+            i_ext_ERR = pins.ERR
+        )
+        platform.add_source("rtl/cartridge.v")
 
 # CRG ----------------------------------------------------------------------------------------------
 
@@ -78,6 +132,12 @@ class _CRG(LiteXModule):
 
 
 class BaseSoC(SoCCore):
+    mem_map = {
+        "ROM": 0xC0000000,
+        "RAM": 0xC000a000,
+    }
+    mem_map.update(SoCCore.mem_map)
+
     def __init__(self, sys_clk_freq, **kwargs):
         platform = analogue_pocket.Platform()
 
@@ -167,6 +227,24 @@ class BaseSoC(SoCCore):
         self.comb += apf_bridge_master.connect_to_pads(
             platform.request("wishbone_master"), mode="slave"
         )
+
+        # cartridge ROM bridge
+        self.submodules.ROM = EXT_ROM(
+            platform       = platform,
+            endianness     = self.cpu.endianness)
+#        self.add_csr("ROM")
+        ROM_size = 32*1024
+        ROM_region = SoCRegion(origin=self.mem_map.get("ROM", None), size=ROM_size, cached=False)
+        self.bus.add_slave(name="ROM", slave=self.ROM.bus, region=ROM_region)
+
+        # cartridge RAM bridge
+        self.submodules.RAM = EXT_RAM(
+            platform       = platform,
+            endianness     = self.cpu.endianness)
+#        self.add_csr("RAM")
+        RAM_size = 8*1024
+        RAM_region = SoCRegion(origin=self.mem_map.get("RAM", None), size=RAM_size, cached=False)
+        self.bus.add_slave(name="RAM", slave=self.RAM.bus, region=RAM_region)
 
     def add_uart(self, platform):
         baudrate = 2000000

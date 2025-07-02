@@ -8,8 +8,8 @@
 //
 // Filename   : litex.v
 // Device     : 5CEBA4F23C8
-// LiteX sha1 : bf081324
-// Date       : 2023-12-02 17:10:47
+// LiteX sha1 : 7bbfe3ae
+// Date       : 2025-06-09 21:59:27
 //------------------------------------------------------------------------------
 
 `timescale 1ns / 1ps
@@ -19,6 +19,24 @@
 //------------------------------------------------------------------------------
 
 module litex (
+    input  wire          EXT_RAM_ACK,
+    output wire   [12:0] EXT_RAM_ADR,
+    output wire          EXT_RAM_CYC,
+    input  wire    [7:0] EXT_RAM_DAT_I,
+    output wire    [7:0] EXT_RAM_DAT_O,
+    input  wire          EXT_RAM_ERR,
+    output wire          EXT_RAM_SEL,
+    output wire          EXT_RAM_STB,
+    output wire          EXT_RAM_WE,
+    input  wire          EXT_ROM_ACK,
+    output wire   [14:0] EXT_ROM_ADR,
+    output wire          EXT_ROM_CYC,
+    input  wire    [7:0] EXT_ROM_DAT_I,
+    output wire    [7:0] EXT_ROM_DAT_O,
+    input  wire          EXT_ROM_ERR,
+    output wire          EXT_ROM_SEL,
+    output wire          EXT_ROM_STB,
+    output wire          EXT_ROM_WE,
     input  wire          altera_reserved_tck,
     input  wire          altera_reserved_tdi,
     output wire          altera_reserved_tdo,
@@ -118,6 +136,10 @@ module litex (
 BaseSoC
 └─── crg (_CRG)
 └─── bus (SoCBusHandler)
+│    └─── converter_0* (Converter)
+│    │    └─── downconverter_0* (DownConverter)
+│    └─── converter_1* (Converter)
+│    │    └─── downconverter_0* (DownConverter)
 │    └─── _interconnect (InterconnectShared)
 │    │    └─── arbiter (Arbiter)
 │    │    │    └─── rr (RoundRobin)
@@ -238,14 +260,16 @@ BaseSoC
 │    │    └─── tap_fsm (JTAGTAPFSM)
 │    │    │    └─── fsm (FSM)
 │    │    └─── [cyclonev_jtag]
-│    └─── tx_cdc (AsyncFIFO)
-│    │    └─── fifo (AsyncFIFO)
-│    │    │    └─── graycounter_0* (GrayCounter)
-│    │    │    └─── graycounter_1* (GrayCounter)
-│    └─── rx_cdc (AsyncFIFO)
-│    │    └─── fifo (AsyncFIFO)
-│    │    │    └─── graycounter_0* (GrayCounter)
-│    │    │    └─── graycounter_1* (GrayCounter)
+│    └─── tx_cdc (ClockDomainCrossing)
+│    │    └─── asyncfifo_0* (AsyncFIFO)
+│    │    │    └─── fifo (AsyncFIFO)
+│    │    │    │    └─── graycounter_0* (GrayCounter)
+│    │    │    │    └─── graycounter_1* (GrayCounter)
+│    └─── rx_cdc (ClockDomainCrossing)
+│    │    └─── asyncfifo_0* (AsyncFIFO)
+│    │    │    └─── fifo (AsyncFIFO)
+│    │    │    │    └─── graycounter_0* (GrayCounter)
+│    │    │    │    └─── graycounter_1* (GrayCounter)
 │    └─── fsm_0* (FSM)
 └─── phys_uart_phy (RS232PHY)
 │    └─── tx (RS232PHYTX)
@@ -265,6 +289,10 @@ BaseSoC
 │    └─── rx_fifo (SyncFIFO)
 │    │    └─── fifo (SyncFIFOBuffered)
 │    │    │    └─── fifo (SyncFIFO)
+└─── ROM (EXT_ROM)
+│    └─── [EXT_ROM_SHIM]
+└─── RAM (EXT_RAM)
+│    └─── [EXT_RAM_SHIM]
 └─── csr_bridge (Wishbone2CSR)
 │    └─── fsm (FSM)
 └─── csr_bankarray (CSRBankArray)
@@ -373,7 +401,15 @@ BaseSoC
 └─── csr_interconnect (InterconnectShared)
 └─── [DFF]
 └─── [DFF]
+└─── [DFF]
+└─── [DFF]
 └─── [ALTDDIO_OUT]
+└─── [DFF]
+└─── [DFF]
+└─── [DFF]
+└─── [DFF]
+└─── [DFF]
+└─── [DFF]
 * : Generated name.
 []: BlackBox.
 */
@@ -382,6 +418,26 @@ BaseSoC
 // Signals
 //------------------------------------------------------------------------------
 
+wire          RAM_bus_ack;
+wire   [31:0] RAM_bus_adr;
+reg     [2:0] RAM_bus_cti = 3'd0;
+reg           RAM_bus_cyc = 1'd0;
+wire    [7:0] RAM_bus_dat_r;
+reg     [7:0] RAM_bus_dat_w = 8'd0;
+wire          RAM_bus_err;
+reg           RAM_bus_sel = 1'd0;
+reg           RAM_bus_stb = 1'd0;
+reg           RAM_bus_we = 1'd0;
+wire          ROM_bus_ack;
+wire   [31:0] ROM_bus_adr;
+reg     [2:0] ROM_bus_cti = 3'd0;
+reg           ROM_bus_cyc = 1'd0;
+wire    [7:0] ROM_bus_dat_r;
+reg     [7:0] ROM_bus_dat_w = 8'd0;
+wire          ROM_bus_err;
+reg           ROM_bus_sel = 1'd0;
+reg           ROM_bus_stb = 1'd0;
+reg           ROM_bus_we = 1'd0;
 wire          apf_bridge_master_ack;
 wire   [29:0] apf_bridge_master_adr;
 wire    [1:0] apf_bridge_master_bte;
@@ -418,21 +474,22 @@ reg           array_muxed6 = 1'd0;
 reg     [1:0] array_muxed7 = 2'd0;
 reg    [12:0] array_muxed8 = 13'd0;
 reg           array_muxed9 = 1'd0;
+wire          ars_cd_from10216_rst_meta;
+wire          ars_cd_from10367_rst_meta;
 wire          ars_cd_jtag_rst_meta;
+wire          ars_cd_to10216_rst_meta;
+wire          ars_cd_to10367_rst_meta;
+reg     [2:0] bankmachine0_next_state = 3'd0;
+reg     [2:0] bankmachine0_state = 3'd0;
+reg     [2:0] bankmachine1_next_state = 3'd0;
+reg     [2:0] bankmachine1_state = 3'd0;
+reg     [2:0] bankmachine2_next_state = 3'd0;
+reg     [2:0] bankmachine2_state = 3'd0;
+reg     [2:0] bankmachine3_next_state = 3'd0;
+reg     [2:0] bankmachine3_state = 3'd0;
 reg           basesoc_aborted = 1'd0;
 reg           basesoc_aborted_litedramwishbone2native_next_value = 1'd0;
 reg           basesoc_aborted_litedramwishbone2native_next_value_ce = 1'd0;
-reg    [13:0] basesoc_adr = 14'd0;
-reg    [13:0] basesoc_adr_wishbone2csr_next_value1 = 14'd0;
-reg           basesoc_adr_wishbone2csr_next_value_ce1 = 1'd0;
-reg     [2:0] basesoc_bankmachine0_next_state = 3'd0;
-reg     [2:0] basesoc_bankmachine0_state = 3'd0;
-reg     [2:0] basesoc_bankmachine1_next_state = 3'd0;
-reg     [2:0] basesoc_bankmachine1_state = 3'd0;
-reg     [2:0] basesoc_bankmachine2_next_state = 3'd0;
-reg     [2:0] basesoc_bankmachine2_state = 3'd0;
-reg     [2:0] basesoc_bankmachine3_next_state = 3'd0;
-reg     [2:0] basesoc_bankmachine3_state = 3'd0;
 wire   [14:0] basesoc_basesoc_basesoc_adr;
 reg           basesoc_basesoc_basesoc_adr_burst = 1'd0;
 wire   [31:0] basesoc_basesoc_basesoc_dat_r;
@@ -547,12 +604,6 @@ reg           basesoc_basesoc_zero_pending = 1'd0;
 wire          basesoc_basesoc_zero_status;
 wire          basesoc_basesoc_zero_trigger;
 reg           basesoc_basesoc_zero_trigger_d = 1'd0;
-reg           basesoc_clockdomainsrenamer_next_state = 1'd0;
-reg           basesoc_clockdomainsrenamer_state = 1'd0;
-wire   [31:0] basesoc_dat_r;
-reg    [31:0] basesoc_dat_w = 32'd0;
-reg    [31:0] basesoc_dat_w_wishbone2csr_next_value0 = 32'd0;
-reg           basesoc_dat_w_wishbone2csr_next_value_ce0 = 1'd0;
 reg           basesoc_dbus_cmd_first = 1'd0;
 reg           basesoc_dbus_cmd_last = 1'd0;
 wire   [31:0] basesoc_dbus_cmd_payload_addr;
@@ -633,103 +684,121 @@ wire          basesoc_jtag_uart_phy_jtag_update;
 reg           basesoc_jtag_uart_phy_ready = 1'd0;
 reg           basesoc_jtag_uart_phy_ready_jtagphy_next_value3 = 1'd0;
 reg           basesoc_jtag_uart_phy_ready_jtagphy_next_value_ce3 = 1'd0;
-wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_asyncfifo_din;
-wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_asyncfifo_dout;
-wire          basesoc_jtag_uart_phy_rx_cdc_asyncfifo_re;
-wire          basesoc_jtag_uart_phy_rx_cdc_asyncfifo_readable;
-wire          basesoc_jtag_uart_phy_rx_cdc_asyncfifo_we;
-wire          basesoc_jtag_uart_phy_rx_cdc_asyncfifo_writable;
-wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_consume_wdomain;
-wire          basesoc_jtag_uart_phy_rx_cdc_fifo_in_first;
-wire          basesoc_jtag_uart_phy_rx_cdc_fifo_in_last;
-wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_fifo_in_payload_data;
-wire          basesoc_jtag_uart_phy_rx_cdc_fifo_out_first;
-wire          basesoc_jtag_uart_phy_rx_cdc_fifo_out_last;
-wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_fifo_out_payload_data;
-wire          basesoc_jtag_uart_phy_rx_cdc_graycounter0_ce;
-reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter0_q = 3'd0;
-reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_binary = 3'd0;
-wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next;
-reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary = 3'd0;
-wire          basesoc_jtag_uart_phy_rx_cdc_graycounter1_ce;
-reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter1_q = 3'd0;
-reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_binary = 3'd0;
-wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next;
-reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary = 3'd0;
-wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_produce_rdomain;
-wire    [1:0] basesoc_jtag_uart_phy_rx_cdc_rdport_adr;
-wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_rdport_dat_r;
-reg           basesoc_jtag_uart_phy_rx_cdc_sink_first = 1'd0;
-reg           basesoc_jtag_uart_phy_rx_cdc_sink_last = 1'd0;
-reg     [7:0] basesoc_jtag_uart_phy_rx_cdc_sink_payload_data = 8'd0;
-wire          basesoc_jtag_uart_phy_rx_cdc_sink_ready;
-reg           basesoc_jtag_uart_phy_rx_cdc_sink_valid = 1'd0;
-wire          basesoc_jtag_uart_phy_rx_cdc_source_first;
-wire          basesoc_jtag_uart_phy_rx_cdc_source_last;
-wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_source_payload_data;
-wire          basesoc_jtag_uart_phy_rx_cdc_source_ready;
-wire          basesoc_jtag_uart_phy_rx_cdc_source_valid;
-wire    [1:0] basesoc_jtag_uart_phy_rx_cdc_wrport_adr;
-wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_wrport_dat_r;
-wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_wrport_dat_w;
-wire          basesoc_jtag_uart_phy_rx_cdc_wrport_we;
-reg           basesoc_jtag_uart_phy_sink_sink_first = 1'd0;
-reg           basesoc_jtag_uart_phy_sink_sink_last = 1'd0;
-reg     [7:0] basesoc_jtag_uart_phy_sink_sink_payload_data = 8'd0;
-reg           basesoc_jtag_uart_phy_sink_sink_ready = 1'd0;
-reg           basesoc_jtag_uart_phy_sink_sink_valid = 1'd0;
-wire          basesoc_jtag_uart_phy_source_source_first;
-wire          basesoc_jtag_uart_phy_source_source_last;
-wire    [7:0] basesoc_jtag_uart_phy_source_source_payload_data;
-reg           basesoc_jtag_uart_phy_source_source_ready = 1'd0;
-wire          basesoc_jtag_uart_phy_source_source_valid;
-wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_asyncfifo_din;
-wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_asyncfifo_dout;
-wire          basesoc_jtag_uart_phy_tx_cdc_asyncfifo_re;
-wire          basesoc_jtag_uart_phy_tx_cdc_asyncfifo_readable;
-wire          basesoc_jtag_uart_phy_tx_cdc_asyncfifo_we;
-wire          basesoc_jtag_uart_phy_tx_cdc_asyncfifo_writable;
-wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_consume_wdomain;
-wire          basesoc_jtag_uart_phy_tx_cdc_fifo_in_first;
-wire          basesoc_jtag_uart_phy_tx_cdc_fifo_in_last;
-wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_fifo_in_payload_data;
-wire          basesoc_jtag_uart_phy_tx_cdc_fifo_out_first;
-wire          basesoc_jtag_uart_phy_tx_cdc_fifo_out_last;
-wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_fifo_out_payload_data;
-wire          basesoc_jtag_uart_phy_tx_cdc_graycounter0_ce;
-reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter0_q = 3'd0;
-reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_binary = 3'd0;
-wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next;
-reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary = 3'd0;
-wire          basesoc_jtag_uart_phy_tx_cdc_graycounter1_ce;
-reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter1_q = 3'd0;
-reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_binary = 3'd0;
-wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next;
-reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary = 3'd0;
-wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_produce_rdomain;
-wire    [1:0] basesoc_jtag_uart_phy_tx_cdc_rdport_adr;
-wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_rdport_dat_r;
-wire          basesoc_jtag_uart_phy_tx_cdc_sink_first;
-wire          basesoc_jtag_uart_phy_tx_cdc_sink_last;
-wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_sink_payload_data;
-wire          basesoc_jtag_uart_phy_tx_cdc_sink_ready;
-wire          basesoc_jtag_uart_phy_tx_cdc_sink_valid;
-wire          basesoc_jtag_uart_phy_tx_cdc_source_first;
-wire          basesoc_jtag_uart_phy_tx_cdc_source_last;
-wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_source_payload_data;
-reg           basesoc_jtag_uart_phy_tx_cdc_source_ready = 1'd0;
-wire          basesoc_jtag_uart_phy_tx_cdc_source_valid;
-wire    [1:0] basesoc_jtag_uart_phy_tx_cdc_wrport_adr;
-wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_wrport_dat_r;
-wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_wrport_dat_w;
-wire          basesoc_jtag_uart_phy_tx_cdc_wrport_we;
+wire          basesoc_jtag_uart_phy_rx_cdc_cd_rst;
+wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_din;
+wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_dout;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_re;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_readable;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_we;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_writable;
+wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_consume_wdomain;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_first;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_last;
+wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_payload_data;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_first;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_last;
+wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_payload_data;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_ce;
+reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q = 3'd0;
+reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_binary = 3'd0;
+wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next;
+reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary = 3'd0;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_ce;
+reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q = 3'd0;
+reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_binary = 3'd0;
+wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next;
+reg     [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary = 3'd0;
+wire    [2:0] basesoc_jtag_uart_phy_rx_cdc_cdc_produce_rdomain;
+wire    [1:0] basesoc_jtag_uart_phy_rx_cdc_cdc_rdport_adr;
+wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_cdc_rdport_dat_r;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_sink_first;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_sink_last;
+wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_cdc_sink_payload_data;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_sink_ready;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_sink_valid;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_source_first;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_source_last;
+wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_cdc_source_payload_data;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_source_ready;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_source_valid;
+wire    [1:0] basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_adr;
+wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_dat_r;
+wire    [9:0] basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_dat_w;
+wire          basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_we;
+reg           basesoc_jtag_uart_phy_rx_cdc_sink_sink_first = 1'd0;
+reg           basesoc_jtag_uart_phy_rx_cdc_sink_sink_last = 1'd0;
+reg     [7:0] basesoc_jtag_uart_phy_rx_cdc_sink_sink_payload_data = 8'd0;
+wire          basesoc_jtag_uart_phy_rx_cdc_sink_sink_ready;
+reg           basesoc_jtag_uart_phy_rx_cdc_sink_sink_valid = 1'd0;
+wire          basesoc_jtag_uart_phy_rx_cdc_source_source_first;
+wire          basesoc_jtag_uart_phy_rx_cdc_source_source_last;
+wire    [7:0] basesoc_jtag_uart_phy_rx_cdc_source_source_payload_data;
+wire          basesoc_jtag_uart_phy_rx_cdc_source_source_ready;
+wire          basesoc_jtag_uart_phy_rx_cdc_source_source_valid;
+reg           basesoc_jtag_uart_phy_sink_first = 1'd0;
+reg           basesoc_jtag_uart_phy_sink_last = 1'd0;
+reg     [7:0] basesoc_jtag_uart_phy_sink_payload_data = 8'd0;
+reg           basesoc_jtag_uart_phy_sink_ready = 1'd0;
+reg           basesoc_jtag_uart_phy_sink_valid = 1'd0;
+wire          basesoc_jtag_uart_phy_source_first;
+wire          basesoc_jtag_uart_phy_source_last;
+wire    [7:0] basesoc_jtag_uart_phy_source_payload_data;
+reg           basesoc_jtag_uart_phy_source_ready = 1'd0;
+wire          basesoc_jtag_uart_phy_source_valid;
+wire          basesoc_jtag_uart_phy_tx_cdc_cd_rst;
+wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_din;
+wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_dout;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_re;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_readable;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_we;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_writable;
+wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_consume_wdomain;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_first;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_last;
+wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_payload_data;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_first;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_last;
+wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_payload_data;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_ce;
+reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q = 3'd0;
+reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_binary = 3'd0;
+wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next;
+reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary = 3'd0;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_ce;
+reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q = 3'd0;
+reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_binary = 3'd0;
+wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next;
+reg     [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary = 3'd0;
+wire    [2:0] basesoc_jtag_uart_phy_tx_cdc_cdc_produce_rdomain;
+wire    [1:0] basesoc_jtag_uart_phy_tx_cdc_cdc_rdport_adr;
+wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_cdc_rdport_dat_r;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_sink_first;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_sink_last;
+wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_cdc_sink_payload_data;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_sink_ready;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_sink_valid;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_source_first;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_source_last;
+wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_cdc_source_payload_data;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_source_ready;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_source_valid;
+wire    [1:0] basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_adr;
+wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_dat_r;
+wire    [9:0] basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_dat_w;
+wire          basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_we;
+wire          basesoc_jtag_uart_phy_tx_cdc_sink_sink_first;
+wire          basesoc_jtag_uart_phy_tx_cdc_sink_sink_last;
+wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_sink_sink_payload_data;
+wire          basesoc_jtag_uart_phy_tx_cdc_sink_sink_ready;
+wire          basesoc_jtag_uart_phy_tx_cdc_sink_sink_valid;
+wire          basesoc_jtag_uart_phy_tx_cdc_source_source_first;
+wire          basesoc_jtag_uart_phy_tx_cdc_source_source_last;
+wire    [7:0] basesoc_jtag_uart_phy_tx_cdc_source_source_payload_data;
+reg           basesoc_jtag_uart_phy_tx_cdc_source_source_ready = 1'd0;
+wire          basesoc_jtag_uart_phy_tx_cdc_source_source_valid;
 reg           basesoc_jtag_uart_phy_valid = 1'd0;
 reg           basesoc_jtag_uart_phy_valid_jtagphy_next_value0 = 1'd0;
 reg           basesoc_jtag_uart_phy_valid_jtagphy_next_value_ce0 = 1'd0;
-reg     [3:0] basesoc_jtagphy_alterajtag_next_state = 4'd0;
-reg     [3:0] basesoc_jtagphy_alterajtag_state = 4'd0;
-reg     [1:0] basesoc_jtagphy_resetinserter_next_state = 2'd0;
-reg     [1:0] basesoc_jtagphy_resetinserter_state = 2'd0;
 reg           basesoc_litedram_wb_ack = 1'd0;
 wire   [29:0] basesoc_litedram_wb_adr;
 wire    [1:0] basesoc_litedram_wb_bte;
@@ -801,64 +870,6 @@ wire   [31:0] basesoc_litedramnativeport2_wdata_payload_data;
 wire    [3:0] basesoc_litedramnativeport2_wdata_payload_we;
 wire          basesoc_litedramnativeport2_wdata_ready;
 reg           basesoc_litedramnativeport2_wdata_valid = 1'd0;
-reg     [1:0] basesoc_litedramwishbone2native_next_state = 2'd0;
-reg     [1:0] basesoc_litedramwishbone2native_state = 2'd0;
-reg           basesoc_locked0 = 1'd0;
-reg           basesoc_locked1 = 1'd0;
-reg           basesoc_locked10 = 1'd0;
-reg           basesoc_locked11 = 1'd0;
-reg           basesoc_locked12 = 1'd0;
-reg           basesoc_locked13 = 1'd0;
-reg           basesoc_locked14 = 1'd0;
-reg           basesoc_locked15 = 1'd0;
-reg           basesoc_locked2 = 1'd0;
-reg           basesoc_locked3 = 1'd0;
-reg           basesoc_locked4 = 1'd0;
-reg           basesoc_locked5 = 1'd0;
-reg           basesoc_locked6 = 1'd0;
-reg           basesoc_locked7 = 1'd0;
-reg           basesoc_locked8 = 1'd0;
-reg           basesoc_locked9 = 1'd0;
-reg     [2:0] basesoc_multiplexer_next_state = 3'd0;
-reg     [2:0] basesoc_multiplexer_state = 3'd0;
-reg           basesoc_new_master_rdata_valid0 = 1'd0;
-reg           basesoc_new_master_rdata_valid1 = 1'd0;
-reg           basesoc_new_master_rdata_valid10 = 1'd0;
-reg           basesoc_new_master_rdata_valid11 = 1'd0;
-reg           basesoc_new_master_rdata_valid12 = 1'd0;
-reg           basesoc_new_master_rdata_valid13 = 1'd0;
-reg           basesoc_new_master_rdata_valid14 = 1'd0;
-reg           basesoc_new_master_rdata_valid15 = 1'd0;
-reg           basesoc_new_master_rdata_valid2 = 1'd0;
-reg           basesoc_new_master_rdata_valid3 = 1'd0;
-reg           basesoc_new_master_rdata_valid4 = 1'd0;
-reg           basesoc_new_master_rdata_valid5 = 1'd0;
-reg           basesoc_new_master_rdata_valid6 = 1'd0;
-reg           basesoc_new_master_rdata_valid7 = 1'd0;
-reg           basesoc_new_master_rdata_valid8 = 1'd0;
-reg           basesoc_new_master_rdata_valid9 = 1'd0;
-reg           basesoc_new_master_wdata_ready0 = 1'd0;
-reg           basesoc_new_master_wdata_ready1 = 1'd0;
-reg           basesoc_new_master_wdata_ready2 = 1'd0;
-reg           basesoc_new_master_wdata_ready3 = 1'd0;
-reg     [1:0] basesoc_refresher_next_state = 2'd0;
-reg     [1:0] basesoc_refresher_state = 2'd0;
-wire          basesoc_roundrobin0_ce;
-reg     [1:0] basesoc_roundrobin0_grant = 2'd0;
-wire    [3:0] basesoc_roundrobin0_request;
-wire          basesoc_roundrobin1_ce;
-reg     [1:0] basesoc_roundrobin1_grant = 2'd0;
-wire    [3:0] basesoc_roundrobin1_request;
-wire          basesoc_roundrobin2_ce;
-reg     [1:0] basesoc_roundrobin2_grant = 2'd0;
-wire    [3:0] basesoc_roundrobin2_request;
-wire          basesoc_roundrobin3_ce;
-reg     [1:0] basesoc_roundrobin3_grant = 2'd0;
-wire    [3:0] basesoc_roundrobin3_request;
-reg           basesoc_rs232phyrx_next_state = 1'd0;
-reg           basesoc_rs232phyrx_state = 1'd0;
-reg           basesoc_rs232phytx_next_state = 1'd0;
-reg           basesoc_rs232phytx_state = 1'd0;
 reg     [3:0] basesoc_rx_count = 4'd0;
 reg     [3:0] basesoc_rx_count_rs232phyrx_next_value0 = 4'd0;
 reg           basesoc_rx_count_rs232phyrx_next_value_ce0 = 1'd0;
@@ -1922,7 +1933,6 @@ reg           basesoc_videoframebuffer_litedramdmareader_length_re = 1'd0;
 reg    [31:0] basesoc_videoframebuffer_litedramdmareader_length_storage = 32'd127680;
 reg           basesoc_videoframebuffer_litedramdmareader_loop_re = 1'd0;
 reg           basesoc_videoframebuffer_litedramdmareader_loop_storage = 1'd1;
-reg     [1:0] basesoc_videoframebuffer_litedramdmareader_next_state = 2'd0;
 reg    [23:0] basesoc_videoframebuffer_litedramdmareader_offset = 24'd0;
 reg    [23:0] basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value = 24'd0;
 reg           basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value_ce = 1'd0;
@@ -1930,9 +1940,6 @@ reg           basesoc_videoframebuffer_litedramdmareader_offset_re = 1'd0;
 wire   [31:0] basesoc_videoframebuffer_litedramdmareader_offset_status;
 wire          basesoc_videoframebuffer_litedramdmareader_offset_we;
 wire          basesoc_videoframebuffer_litedramdmareader_reset;
-reg     [1:0] basesoc_videoframebuffer_litedramdmareader_state = 2'd0;
-reg           basesoc_videoframebuffer_resetinserter_next_state = 1'd0;
-reg           basesoc_videoframebuffer_resetinserter_state = 1'd0;
 reg           basesoc_videoframebuffer_source_first = 1'd0;
 reg           basesoc_videoframebuffer_source_last = 1'd0;
 wire    [7:0] basesoc_videoframebuffer_source_payload_b;
@@ -2023,22 +2030,6 @@ wire          basesoc_wb_sdram_err;
 wire    [3:0] basesoc_wb_sdram_sel;
 wire          basesoc_wb_sdram_stb;
 wire          basesoc_wb_sdram_we;
-reg           basesoc_we = 1'd0;
-reg           basesoc_we_wishbone2csr_next_value2 = 1'd0;
-reg           basesoc_we_wishbone2csr_next_value_ce2 = 1'd0;
-reg     [1:0] basesoc_wishbone2csr_next_state = 2'd0;
-reg     [1:0] basesoc_wishbone2csr_state = 2'd0;
-reg           basesoc_wishbone_ack = 1'd0;
-wire   [29:0] basesoc_wishbone_adr;
-wire    [1:0] basesoc_wishbone_bte;
-wire    [2:0] basesoc_wishbone_cti;
-wire          basesoc_wishbone_cyc;
-reg    [31:0] basesoc_wishbone_dat_r = 32'd0;
-wire   [31:0] basesoc_wishbone_dat_w;
-reg           basesoc_wishbone_err = 1'd0;
-wire    [3:0] basesoc_wishbone_sel;
-wire          basesoc_wishbone_stb;
-wire          basesoc_wishbone_we;
 reg           buffer_fill_re = 1'd0;
 wire   [11:0] buffer_fill_status;
 wire          buffer_fill_we;
@@ -2046,6 +2037,8 @@ wire          buffer_flush_r;
 reg           buffer_flush_re = 1'd0;
 reg           buffer_flush_w = 1'd0;
 reg           buffer_flush_we = 1'd0;
+reg           clockdomainsrenamer_next_state = 1'd0;
+reg           clockdomainsrenamer_state = 1'd0;
 reg           command_result_code_re = 1'd0;
 wire    [2:0] command_result_code_status;
 wire          command_result_code_we;
@@ -2085,6 +2078,14 @@ wire          cont4_key_we;
 reg           cont4_trig_re = 1'd0;
 wire   [31:0] cont4_trig_status;
 wire          cont4_trig_we;
+reg     [1:0] converter0_count = 2'd0;
+reg    [31:0] converter0_dat_r = 32'd0;
+wire          converter0_done;
+reg           converter0_skip = 1'd0;
+reg     [1:0] converter1_count = 2'd0;
+reg    [31:0] converter1_dat_r = 32'd0;
+wire          converter1_done;
+reg           converter1_skip = 1'd0;
 reg    [19:0] count = 20'd1000000;
 reg           crg_rst = 1'd0;
 wire   [31:0] csr0_interact_csr_r;
@@ -2693,6 +2694,10 @@ wire   [31:0] file_size_r;
 reg           file_size_re = 1'd0;
 wire   [31:0] file_size_w;
 reg           file_size_we = 1'd0;
+wire          from10216_clk;
+wire          from10216_rst;
+wire          from10367_clk;
+wire          from10367_rst;
 reg           full_rate_phy_dfi_p0_act_n = 1'd1;
 reg    [12:0] full_rate_phy_dfi_p0_address = 13'd0;
 reg     [1:0] full_rate_phy_dfi_p0_bank = 2'd0;
@@ -2791,10 +2796,77 @@ reg    [31:0] interact_storage6 = 32'd0;
 reg    [31:0] interact_storage7 = 32'd0;
 reg    [31:0] interact_storage8 = 32'd0;
 reg    [31:0] interact_storage9 = 32'd0;
+reg           interface0_ack = 1'd0;
+reg           interface0_adapted_interface_ack = 1'd0;
+wire   [29:0] interface0_adapted_interface_adr;
+wire    [1:0] interface0_adapted_interface_bte;
+wire    [2:0] interface0_adapted_interface_cti;
+wire          interface0_adapted_interface_cyc;
+wire   [31:0] interface0_adapted_interface_dat_r;
+wire   [31:0] interface0_adapted_interface_dat_w;
+reg           interface0_adapted_interface_err = 1'd0;
+wire    [3:0] interface0_adapted_interface_sel;
+wire          interface0_adapted_interface_stb;
+wire          interface0_adapted_interface_we;
+wire   [29:0] interface0_adr;
+wire    [1:0] interface0_bte;
+wire    [2:0] interface0_cti;
+wire          interface0_cyc;
+reg    [31:0] interface0_dat_r = 32'd0;
+wire   [31:0] interface0_dat_w;
+reg           interface0_err = 1'd0;
+wire    [3:0] interface0_sel;
+wire          interface0_stb;
+wire          interface0_we;
+reg           interface1_adapted_interface_ack = 1'd0;
+wire   [29:0] interface1_adapted_interface_adr;
+wire    [1:0] interface1_adapted_interface_bte;
+wire    [2:0] interface1_adapted_interface_cti;
+wire          interface1_adapted_interface_cyc;
+wire   [31:0] interface1_adapted_interface_dat_r;
+wire   [31:0] interface1_adapted_interface_dat_w;
+reg           interface1_adapted_interface_err = 1'd0;
+wire    [3:0] interface1_adapted_interface_sel;
+wire          interface1_adapted_interface_stb;
+wire          interface1_adapted_interface_we;
+reg    [13:0] interface1_adr = 14'd0;
+reg    [13:0] interface1_adr_wishbone2csr_next_value1 = 14'd0;
+reg           interface1_adr_wishbone2csr_next_value_ce1 = 1'd0;
+wire   [31:0] interface1_dat_r;
+reg    [31:0] interface1_dat_w = 32'd0;
+reg    [31:0] interface1_dat_w_wishbone2csr_next_value0 = 32'd0;
+reg           interface1_dat_w_wishbone2csr_next_value_ce0 = 1'd0;
+reg           interface1_we = 1'd0;
+reg           interface1_we_wishbone2csr_next_value2 = 1'd0;
+reg           interface1_we_wishbone2csr_next_value_ce2 = 1'd0;
 wire          jtag_clk;
 wire          jtag_inv_clk;
 wire          jtag_inv_rst;
 wire          jtag_rst;
+reg     [3:0] jtagphy_alterajtag_next_state = 4'd0;
+reg     [3:0] jtagphy_alterajtag_state = 4'd0;
+reg     [1:0] jtagphy_resetinserter_next_state = 2'd0;
+reg     [1:0] jtagphy_resetinserter_state = 2'd0;
+reg     [1:0] litedramwishbone2native_next_state = 2'd0;
+reg     [1:0] litedramwishbone2native_state = 2'd0;
+reg           locked0 = 1'd0;
+reg           locked1 = 1'd0;
+reg           locked10 = 1'd0;
+reg           locked11 = 1'd0;
+reg           locked12 = 1'd0;
+reg           locked13 = 1'd0;
+reg           locked14 = 1'd0;
+reg           locked15 = 1'd0;
+reg           locked2 = 1'd0;
+reg           locked3 = 1'd0;
+reg           locked4 = 1'd0;
+reg           locked5 = 1'd0;
+reg           locked6 = 1'd0;
+reg           locked7 = 1'd0;
+reg           locked8 = 1'd0;
+reg           locked9 = 1'd0;
+reg     [2:0] multiplexer_next_state = 3'd0;
+reg     [2:0] multiplexer_state = 3'd0;
 reg           multiregimpl0_regs0 = 1'd0;
 reg           multiregimpl0_regs1 = 1'd0;
 reg     [2:0] multiregimpl10_regs0 = 3'd0;
@@ -2829,6 +2901,26 @@ reg    [11:0] multiregimpl8_regs0 = 12'd0;
 reg    [11:0] multiregimpl8_regs1 = 12'd0;
 reg     [2:0] multiregimpl9_regs0 = 3'd0;
 reg     [2:0] multiregimpl9_regs1 = 3'd0;
+reg           new_master_rdata_valid0 = 1'd0;
+reg           new_master_rdata_valid1 = 1'd0;
+reg           new_master_rdata_valid10 = 1'd0;
+reg           new_master_rdata_valid11 = 1'd0;
+reg           new_master_rdata_valid12 = 1'd0;
+reg           new_master_rdata_valid13 = 1'd0;
+reg           new_master_rdata_valid14 = 1'd0;
+reg           new_master_rdata_valid15 = 1'd0;
+reg           new_master_rdata_valid2 = 1'd0;
+reg           new_master_rdata_valid3 = 1'd0;
+reg           new_master_rdata_valid4 = 1'd0;
+reg           new_master_rdata_valid5 = 1'd0;
+reg           new_master_rdata_valid6 = 1'd0;
+reg           new_master_rdata_valid7 = 1'd0;
+reg           new_master_rdata_valid8 = 1'd0;
+reg           new_master_rdata_valid9 = 1'd0;
+reg           new_master_wdata_ready0 = 1'd0;
+reg           new_master_wdata_ready1 = 1'd0;
+reg           new_master_wdata_ready2 = 1'd0;
+reg           new_master_wdata_ready3 = 1'd0;
 wire   [31:0] out_r;
 reg           out_re = 1'd0;
 reg    [31:0] out_w = 32'd0;
@@ -2842,6 +2934,8 @@ reg           prev_complete_trigger = 1'd0;
 reg           ram_data_address_re = 1'd0;
 reg    [31:0] ram_data_address_storage = 32'd0;
 reg    [15:0] rddata_d = 16'd0;
+reg     [1:0] refresher_next_state = 2'd0;
+reg     [1:0] refresher_state = 2'd0;
 wire    [1:0] request;
 wire          request_getfile_r;
 reg           request_getfile_re = 1'd0;
@@ -2891,6 +2985,22 @@ reg     [2:0] rhs_array_muxed6 = 3'd0;
 reg     [1:0] rhs_array_muxed7 = 2'd0;
 reg           rhs_array_muxed8 = 1'd0;
 reg    [12:0] rhs_array_muxed9 = 13'd0;
+wire          roundrobin0_ce;
+reg     [1:0] roundrobin0_grant = 2'd0;
+wire    [3:0] roundrobin0_request;
+wire          roundrobin1_ce;
+reg     [1:0] roundrobin1_grant = 2'd0;
+wire    [3:0] roundrobin1_request;
+wire          roundrobin2_ce;
+reg     [1:0] roundrobin2_grant = 2'd0;
+wire    [3:0] roundrobin2_request;
+wire          roundrobin3_ce;
+reg     [1:0] roundrobin3_grant = 2'd0;
+wire    [3:0] roundrobin3_request;
+reg           rs232phyrx_next_state = 1'd0;
+reg           rs232phyrx_state = 1'd0;
+reg           rs232phytx_next_state = 1'd0;
+reg           rs232phytx_state = 1'd0;
 reg           shared_ack = 1'd0;
 wire   [29:0] shared_adr;
 wire    [1:0] shared_bte;
@@ -2912,8 +3022,8 @@ wire    [7:0] sink_payload_r;
 wire          sink_payload_vsync;
 wire          sink_ready;
 wire          sink_valid;
-reg     [6:0] slave_sel = 7'd0;
-reg     [6:0] slave_sel_r = 7'd0;
+reg     [8:0] slave_sel = 9'd0;
+reg     [8:0] slave_sel_r = 9'd0;
 reg           slot_id_re = 1'd0;
 reg    [15:0] slot_id_storage = 16'd0;
 reg           status_re = 1'd0;
@@ -2935,6 +3045,10 @@ reg           t_array_muxed5 = 1'd0;
 reg           time_bcd_re = 1'd0;
 wire   [31:0] time_bcd_status;
 wire          time_bcd_we;
+wire          to10216_clk;
+wire          to10216_rst;
+wire          to10367_clk;
+wire          to10367_rst;
 reg           transfer_length_re = 1'd0;
 reg    [31:0] transfer_length_storage = 32'd0;
 reg           unix_seconds_re = 1'd0;
@@ -2942,7 +3056,13 @@ wire   [31:0] unix_seconds_status;
 wire          unix_seconds_we;
 wire          vid_clk;
 reg           vid_rst = 1'd0;
+reg     [1:0] videoframebuffer_litedramdmareader_next_state = 2'd0;
+reg     [1:0] videoframebuffer_litedramdmareader_state = 2'd0;
+reg           videoframebuffer_resetinserter_next_state = 1'd0;
+reg           videoframebuffer_resetinserter_state = 1'd0;
 wire          wait_1;
+reg     [1:0] wishbone2csr_next_state = 2'd0;
+reg     [1:0] wishbone2csr_state = 2'd0;
 reg           wr_data_en_d = 1'd0;
 
 //------------------------------------------------------------------------------
@@ -3047,6 +3167,146 @@ assign sys2x_clk = clk_sys2x;
 assign sys2x_rst = (crg_rst | reset);
 assign sys2x_90deg_clk = clk_sys2x_90deg;
 assign vid_clk = clk_vid;
+assign converter0_done = (converter0_count == 2'd3);
+always @(*) begin
+    ROM_bus_cti <= 3'd0;
+    case (interface0_adapted_interface_cti)
+        2'd2: begin
+            ROM_bus_cti <= 2'd2;
+        end
+        3'd7: begin
+            ROM_bus_cti <= (converter0_done ? 3'd7 : 2'd2);
+        end
+        default: begin
+            ROM_bus_cti <= 1'd0;
+        end
+    endcase
+    if ((interface0_adapted_interface_bte != 1'd0)) begin
+        ROM_bus_cti <= 1'd0;
+    end
+end
+always @(*) begin
+    ROM_bus_cyc <= 1'd0;
+    ROM_bus_stb <= 1'd0;
+    ROM_bus_we <= 1'd0;
+    converter0_skip <= 1'd0;
+    interface0_adapted_interface_ack <= 1'd0;
+    if ((interface0_adapted_interface_stb & interface0_adapted_interface_cyc)) begin
+        converter0_skip <= ((ROM_bus_sel == 1'd0) & (ROM_bus_cti == 1'd0));
+        ROM_bus_cyc <= (~converter0_skip);
+        ROM_bus_stb <= (~converter0_skip);
+        ROM_bus_we <= interface0_adapted_interface_we;
+        if ((ROM_bus_ack | converter0_skip)) begin
+            interface0_adapted_interface_ack <= converter0_done;
+        end
+    end
+end
+assign ROM_bus_adr = {interface0_adapted_interface_adr, converter0_count};
+always @(*) begin
+    ROM_bus_dat_w <= 8'd0;
+    case (converter0_count)
+        1'd0: begin
+            ROM_bus_dat_w <= interface0_adapted_interface_dat_w[31:0];
+        end
+        1'd1: begin
+            ROM_bus_dat_w <= interface0_adapted_interface_dat_w[31:8];
+        end
+        2'd2: begin
+            ROM_bus_dat_w <= interface0_adapted_interface_dat_w[31:16];
+        end
+        2'd3: begin
+            ROM_bus_dat_w <= interface0_adapted_interface_dat_w[31:24];
+        end
+    endcase
+end
+always @(*) begin
+    ROM_bus_sel <= 1'd0;
+    case (converter0_count)
+        1'd0: begin
+            ROM_bus_sel <= interface0_adapted_interface_sel[3:0];
+        end
+        1'd1: begin
+            ROM_bus_sel <= interface0_adapted_interface_sel[3:1];
+        end
+        2'd2: begin
+            ROM_bus_sel <= interface0_adapted_interface_sel[3:2];
+        end
+        2'd3: begin
+            ROM_bus_sel <= interface0_adapted_interface_sel[3];
+        end
+    endcase
+end
+assign interface0_adapted_interface_dat_r = {ROM_bus_dat_r, converter0_dat_r[31:8]};
+assign converter1_done = (converter1_count == 2'd3);
+always @(*) begin
+    RAM_bus_cti <= 3'd0;
+    case (interface1_adapted_interface_cti)
+        2'd2: begin
+            RAM_bus_cti <= 2'd2;
+        end
+        3'd7: begin
+            RAM_bus_cti <= (converter1_done ? 3'd7 : 2'd2);
+        end
+        default: begin
+            RAM_bus_cti <= 1'd0;
+        end
+    endcase
+    if ((interface1_adapted_interface_bte != 1'd0)) begin
+        RAM_bus_cti <= 1'd0;
+    end
+end
+always @(*) begin
+    RAM_bus_cyc <= 1'd0;
+    RAM_bus_stb <= 1'd0;
+    RAM_bus_we <= 1'd0;
+    converter1_skip <= 1'd0;
+    interface1_adapted_interface_ack <= 1'd0;
+    if ((interface1_adapted_interface_stb & interface1_adapted_interface_cyc)) begin
+        converter1_skip <= ((RAM_bus_sel == 1'd0) & (RAM_bus_cti == 1'd0));
+        RAM_bus_cyc <= (~converter1_skip);
+        RAM_bus_stb <= (~converter1_skip);
+        RAM_bus_we <= interface1_adapted_interface_we;
+        if ((RAM_bus_ack | converter1_skip)) begin
+            interface1_adapted_interface_ack <= converter1_done;
+        end
+    end
+end
+assign RAM_bus_adr = {interface1_adapted_interface_adr, converter1_count};
+always @(*) begin
+    RAM_bus_dat_w <= 8'd0;
+    case (converter1_count)
+        1'd0: begin
+            RAM_bus_dat_w <= interface1_adapted_interface_dat_w[31:0];
+        end
+        1'd1: begin
+            RAM_bus_dat_w <= interface1_adapted_interface_dat_w[31:8];
+        end
+        2'd2: begin
+            RAM_bus_dat_w <= interface1_adapted_interface_dat_w[31:16];
+        end
+        2'd3: begin
+            RAM_bus_dat_w <= interface1_adapted_interface_dat_w[31:24];
+        end
+    endcase
+end
+always @(*) begin
+    RAM_bus_sel <= 1'd0;
+    case (converter1_count)
+        1'd0: begin
+            RAM_bus_sel <= interface1_adapted_interface_sel[3:0];
+        end
+        1'd1: begin
+            RAM_bus_sel <= interface1_adapted_interface_sel[3:1];
+        end
+        2'd2: begin
+            RAM_bus_sel <= interface1_adapted_interface_sel[3:2];
+        end
+        2'd3: begin
+            RAM_bus_sel <= interface1_adapted_interface_sel[3];
+        end
+    endcase
+end
+assign interface1_adapted_interface_dat_r = {RAM_bus_dat_r, converter1_dat_r[31:8]};
 assign shared_adr = rhs_array_muxed0;
 assign shared_dat_w = rhs_array_muxed1;
 assign shared_sel = rhs_array_muxed2;
@@ -3063,14 +3323,16 @@ assign basesoc_basesoc_pbus_err = (shared_err & (grant == 1'd0));
 assign apf_bridge_master_err = (shared_err & (grant == 1'd1));
 assign request = {apf_bridge_master_cyc, basesoc_basesoc_pbus_cyc};
 always @(*) begin
-    slave_sel <= 7'd0;
+    slave_sel <= 9'd0;
     slave_sel[0] <= (shared_adr[29:20] == 10'd963);
     slave_sel[1] <= (shared_adr[29:14] == 16'd61441);
     slave_sel[2] <= (shared_adr[29:15] == 1'd0);
     slave_sel[3] <= (shared_adr[29:11] == 16'd32768);
     slave_sel[4] <= (shared_adr[29:24] == 5'd16);
     slave_sel[5] <= (shared_adr[29:18] == 12'd2048);
-    slave_sel[6] <= (shared_adr[29:14] == 16'd61440);
+    slave_sel[6] <= (shared_adr[29:13] == 17'd98304);
+    slave_sel[7] <= (shared_adr[29:11] == 19'd393221);
+    slave_sel[8] <= (shared_adr[29:14] == 16'd61440);
 end
 assign basesoc_basesoc_plicbus_adr = shared_adr;
 assign basesoc_basesoc_plicbus_dat_w = shared_dat_w;
@@ -3114,28 +3376,44 @@ assign example_slave_stb = shared_stb;
 assign example_slave_we = shared_we;
 assign example_slave_cti = shared_cti;
 assign example_slave_bte = shared_bte;
-assign basesoc_wishbone_adr = shared_adr;
-assign basesoc_wishbone_dat_w = shared_dat_w;
-assign basesoc_wishbone_sel = shared_sel;
-assign basesoc_wishbone_stb = shared_stb;
-assign basesoc_wishbone_we = shared_we;
-assign basesoc_wishbone_cti = shared_cti;
-assign basesoc_wishbone_bte = shared_bte;
+assign interface0_adapted_interface_adr = shared_adr;
+assign interface0_adapted_interface_dat_w = shared_dat_w;
+assign interface0_adapted_interface_sel = shared_sel;
+assign interface0_adapted_interface_stb = shared_stb;
+assign interface0_adapted_interface_we = shared_we;
+assign interface0_adapted_interface_cti = shared_cti;
+assign interface0_adapted_interface_bte = shared_bte;
+assign interface1_adapted_interface_adr = shared_adr;
+assign interface1_adapted_interface_dat_w = shared_dat_w;
+assign interface1_adapted_interface_sel = shared_sel;
+assign interface1_adapted_interface_stb = shared_stb;
+assign interface1_adapted_interface_we = shared_we;
+assign interface1_adapted_interface_cti = shared_cti;
+assign interface1_adapted_interface_bte = shared_bte;
+assign interface0_adr = shared_adr;
+assign interface0_dat_w = shared_dat_w;
+assign interface0_sel = shared_sel;
+assign interface0_stb = shared_stb;
+assign interface0_we = shared_we;
+assign interface0_cti = shared_cti;
+assign interface0_bte = shared_bte;
 assign basesoc_basesoc_plicbus_cyc = (shared_cyc & slave_sel[0]);
 assign basesoc_basesoc_clintbus_cyc = (shared_cyc & slave_sel[1]);
 assign basesoc_basesoc_basesoc_ram_bus_cyc = (shared_cyc & slave_sel[2]);
 assign basesoc_basesoc_ram_bus_ram_bus_cyc = (shared_cyc & slave_sel[3]);
 assign basesoc_wb_sdram_cyc = (shared_cyc & slave_sel[4]);
 assign example_slave_cyc = (shared_cyc & slave_sel[5]);
-assign basesoc_wishbone_cyc = (shared_cyc & slave_sel[6]);
-assign shared_err = ((((((basesoc_basesoc_plicbus_err | basesoc_basesoc_clintbus_err) | basesoc_basesoc_basesoc_ram_bus_err) | basesoc_basesoc_ram_bus_ram_bus_err) | basesoc_wb_sdram_err) | example_slave_err) | basesoc_wishbone_err);
+assign interface0_adapted_interface_cyc = (shared_cyc & slave_sel[6]);
+assign interface1_adapted_interface_cyc = (shared_cyc & slave_sel[7]);
+assign interface0_cyc = (shared_cyc & slave_sel[8]);
+assign shared_err = ((((((((basesoc_basesoc_plicbus_err | basesoc_basesoc_clintbus_err) | basesoc_basesoc_basesoc_ram_bus_err) | basesoc_basesoc_ram_bus_ram_bus_err) | basesoc_wb_sdram_err) | example_slave_err) | interface0_adapted_interface_err) | interface1_adapted_interface_err) | interface0_err);
 assign wait_1 = ((shared_stb & shared_cyc) & (~shared_ack));
 always @(*) begin
     error <= 1'd0;
     shared_ack <= 1'd0;
     shared_dat_r <= 32'd0;
-    shared_ack <= ((((((basesoc_basesoc_plicbus_ack | basesoc_basesoc_clintbus_ack) | basesoc_basesoc_basesoc_ram_bus_ack) | basesoc_basesoc_ram_bus_ram_bus_ack) | basesoc_wb_sdram_ack) | example_slave_ack) | basesoc_wishbone_ack);
-    shared_dat_r <= ((((((({32{slave_sel_r[0]}} & basesoc_basesoc_plicbus_dat_r) | ({32{slave_sel_r[1]}} & basesoc_basesoc_clintbus_dat_r)) | ({32{slave_sel_r[2]}} & basesoc_basesoc_basesoc_ram_bus_dat_r)) | ({32{slave_sel_r[3]}} & basesoc_basesoc_ram_bus_ram_bus_dat_r)) | ({32{slave_sel_r[4]}} & basesoc_wb_sdram_dat_r)) | ({32{slave_sel_r[5]}} & example_slave_dat_r)) | ({32{slave_sel_r[6]}} & basesoc_wishbone_dat_r));
+    shared_ack <= ((((((((basesoc_basesoc_plicbus_ack | basesoc_basesoc_clintbus_ack) | basesoc_basesoc_basesoc_ram_bus_ack) | basesoc_basesoc_ram_bus_ram_bus_ack) | basesoc_wb_sdram_ack) | example_slave_ack) | interface0_adapted_interface_ack) | interface1_adapted_interface_ack) | interface0_ack);
+    shared_dat_r <= ((((((((({32{slave_sel_r[0]}} & basesoc_basesoc_plicbus_dat_r) | ({32{slave_sel_r[1]}} & basesoc_basesoc_clintbus_dat_r)) | ({32{slave_sel_r[2]}} & basesoc_basesoc_basesoc_ram_bus_dat_r)) | ({32{slave_sel_r[3]}} & basesoc_basesoc_ram_bus_ram_bus_dat_r)) | ({32{slave_sel_r[4]}} & basesoc_wb_sdram_dat_r)) | ({32{slave_sel_r[5]}} & example_slave_dat_r)) | ({32{slave_sel_r[6]}} & interface0_adapted_interface_dat_r)) | ({32{slave_sel_r[7]}} & interface1_adapted_interface_dat_r)) | ({32{slave_sel_r[8]}} & interface0_dat_r));
     if (done) begin
         shared_dat_r <= 32'd4294967295;
         shared_ack <= 1'd1;
@@ -3548,17 +3826,17 @@ assign basesoc_sdram_timer_count0 = basesoc_sdram_timer_count1;
 assign basesoc_sdram_sequencer_start1 = (basesoc_sdram_sequencer_start0 | (basesoc_sdram_sequencer_count != 1'd0));
 assign basesoc_sdram_sequencer_done0 = (basesoc_sdram_sequencer_done1 & (basesoc_sdram_sequencer_count == 1'd0));
 always @(*) begin
-    basesoc_refresher_next_state <= 2'd0;
     basesoc_sdram_cmd_last <= 1'd0;
     basesoc_sdram_cmd_valid <= 1'd0;
     basesoc_sdram_sequencer_start0 <= 1'd0;
-    basesoc_refresher_next_state <= basesoc_refresher_state;
-    case (basesoc_refresher_state)
+    refresher_next_state <= 2'd0;
+    refresher_next_state <= refresher_state;
+    case (refresher_state)
         1'd1: begin
             basesoc_sdram_cmd_valid <= 1'd1;
             if (basesoc_sdram_cmd_ready) begin
                 basesoc_sdram_sequencer_start0 <= 1'd1;
-                basesoc_refresher_next_state <= 2'd2;
+                refresher_next_state <= 2'd2;
             end
         end
         2'd2: begin
@@ -3566,13 +3844,13 @@ always @(*) begin
             if (basesoc_sdram_sequencer_done0) begin
                 basesoc_sdram_cmd_valid <= 1'd0;
                 basesoc_sdram_cmd_last <= 1'd1;
-                basesoc_refresher_next_state <= 1'd0;
+                refresher_next_state <= 1'd0;
             end
         end
         default: begin
             if (1'd1) begin
                 if (basesoc_sdram_wants_refresh) begin
-                    basesoc_refresher_next_state <= 1'd1;
+                    refresher_next_state <= 1'd1;
                 end
             end
         end
@@ -3654,7 +3932,7 @@ assign basesoc_sdram_bankmachine0_source_source_last = basesoc_sdram_bankmachine
 assign basesoc_sdram_bankmachine0_source_source_payload_we = basesoc_sdram_bankmachine0_pipe_valid_source_payload_we;
 assign basesoc_sdram_bankmachine0_source_source_payload_addr = basesoc_sdram_bankmachine0_pipe_valid_source_payload_addr;
 always @(*) begin
-    basesoc_bankmachine0_next_state <= 3'd0;
+    bankmachine0_next_state <= 3'd0;
     basesoc_sdram_bankmachine0_cmd_payload_cas <= 1'd0;
     basesoc_sdram_bankmachine0_cmd_payload_is_cmd <= 1'd0;
     basesoc_sdram_bankmachine0_cmd_payload_is_read <= 1'd0;
@@ -3668,13 +3946,13 @@ always @(*) begin
     basesoc_sdram_bankmachine0_row_close <= 1'd0;
     basesoc_sdram_bankmachine0_row_col_n_addr_sel <= 1'd0;
     basesoc_sdram_bankmachine0_row_open <= 1'd0;
-    basesoc_bankmachine0_next_state <= basesoc_bankmachine0_state;
-    case (basesoc_bankmachine0_state)
+    bankmachine0_next_state <= bankmachine0_state;
+    case (bankmachine0_state)
         1'd1: begin
             if ((basesoc_sdram_bankmachine0_twtpcon_ready & basesoc_sdram_bankmachine0_trascon_ready)) begin
                 basesoc_sdram_bankmachine0_cmd_valid <= 1'd1;
                 if (basesoc_sdram_bankmachine0_cmd_ready) begin
-                    basesoc_bankmachine0_next_state <= 3'd5;
+                    bankmachine0_next_state <= 3'd5;
                 end
                 basesoc_sdram_bankmachine0_cmd_payload_ras <= 1'd1;
                 basesoc_sdram_bankmachine0_cmd_payload_we <= 1'd1;
@@ -3684,7 +3962,7 @@ always @(*) begin
         end
         2'd2: begin
             if ((basesoc_sdram_bankmachine0_twtpcon_ready & basesoc_sdram_bankmachine0_trascon_ready)) begin
-                basesoc_bankmachine0_next_state <= 3'd5;
+                bankmachine0_next_state <= 3'd5;
             end
             basesoc_sdram_bankmachine0_row_close <= 1'd1;
         end
@@ -3695,7 +3973,7 @@ always @(*) begin
                 basesoc_sdram_bankmachine0_cmd_valid <= 1'd1;
                 basesoc_sdram_bankmachine0_cmd_payload_is_cmd <= 1'd1;
                 if (basesoc_sdram_bankmachine0_cmd_ready) begin
-                    basesoc_bankmachine0_next_state <= 3'd6;
+                    bankmachine0_next_state <= 3'd6;
                 end
                 basesoc_sdram_bankmachine0_cmd_payload_ras <= 1'd1;
             end
@@ -3707,18 +3985,18 @@ always @(*) begin
             basesoc_sdram_bankmachine0_row_close <= 1'd1;
             basesoc_sdram_bankmachine0_cmd_payload_is_cmd <= 1'd1;
             if ((~basesoc_sdram_bankmachine0_refresh_req)) begin
-                basesoc_bankmachine0_next_state <= 1'd0;
+                bankmachine0_next_state <= 1'd0;
             end
         end
         3'd5: begin
-            basesoc_bankmachine0_next_state <= 2'd3;
+            bankmachine0_next_state <= 2'd3;
         end
         3'd6: begin
-            basesoc_bankmachine0_next_state <= 1'd0;
+            bankmachine0_next_state <= 1'd0;
         end
         default: begin
             if (basesoc_sdram_bankmachine0_refresh_req) begin
-                basesoc_bankmachine0_next_state <= 3'd4;
+                bankmachine0_next_state <= 3'd4;
             end else begin
                 if (basesoc_sdram_bankmachine0_source_source_valid) begin
                     if (basesoc_sdram_bankmachine0_row_opened) begin
@@ -3734,13 +4012,13 @@ always @(*) begin
                             end
                             basesoc_sdram_bankmachine0_cmd_payload_cas <= 1'd1;
                             if ((basesoc_sdram_bankmachine0_cmd_ready & basesoc_sdram_bankmachine0_auto_precharge)) begin
-                                basesoc_bankmachine0_next_state <= 2'd2;
+                                bankmachine0_next_state <= 2'd2;
                             end
                         end else begin
-                            basesoc_bankmachine0_next_state <= 1'd1;
+                            bankmachine0_next_state <= 1'd1;
                         end
                     end else begin
-                        basesoc_bankmachine0_next_state <= 2'd3;
+                        bankmachine0_next_state <= 2'd3;
                     end
                 end
             end
@@ -3823,7 +4101,7 @@ assign basesoc_sdram_bankmachine1_source_source_last = basesoc_sdram_bankmachine
 assign basesoc_sdram_bankmachine1_source_source_payload_we = basesoc_sdram_bankmachine1_pipe_valid_source_payload_we;
 assign basesoc_sdram_bankmachine1_source_source_payload_addr = basesoc_sdram_bankmachine1_pipe_valid_source_payload_addr;
 always @(*) begin
-    basesoc_bankmachine1_next_state <= 3'd0;
+    bankmachine1_next_state <= 3'd0;
     basesoc_sdram_bankmachine1_cmd_payload_cas <= 1'd0;
     basesoc_sdram_bankmachine1_cmd_payload_is_cmd <= 1'd0;
     basesoc_sdram_bankmachine1_cmd_payload_is_read <= 1'd0;
@@ -3837,13 +4115,13 @@ always @(*) begin
     basesoc_sdram_bankmachine1_row_close <= 1'd0;
     basesoc_sdram_bankmachine1_row_col_n_addr_sel <= 1'd0;
     basesoc_sdram_bankmachine1_row_open <= 1'd0;
-    basesoc_bankmachine1_next_state <= basesoc_bankmachine1_state;
-    case (basesoc_bankmachine1_state)
+    bankmachine1_next_state <= bankmachine1_state;
+    case (bankmachine1_state)
         1'd1: begin
             if ((basesoc_sdram_bankmachine1_twtpcon_ready & basesoc_sdram_bankmachine1_trascon_ready)) begin
                 basesoc_sdram_bankmachine1_cmd_valid <= 1'd1;
                 if (basesoc_sdram_bankmachine1_cmd_ready) begin
-                    basesoc_bankmachine1_next_state <= 3'd5;
+                    bankmachine1_next_state <= 3'd5;
                 end
                 basesoc_sdram_bankmachine1_cmd_payload_ras <= 1'd1;
                 basesoc_sdram_bankmachine1_cmd_payload_we <= 1'd1;
@@ -3853,7 +4131,7 @@ always @(*) begin
         end
         2'd2: begin
             if ((basesoc_sdram_bankmachine1_twtpcon_ready & basesoc_sdram_bankmachine1_trascon_ready)) begin
-                basesoc_bankmachine1_next_state <= 3'd5;
+                bankmachine1_next_state <= 3'd5;
             end
             basesoc_sdram_bankmachine1_row_close <= 1'd1;
         end
@@ -3864,7 +4142,7 @@ always @(*) begin
                 basesoc_sdram_bankmachine1_cmd_valid <= 1'd1;
                 basesoc_sdram_bankmachine1_cmd_payload_is_cmd <= 1'd1;
                 if (basesoc_sdram_bankmachine1_cmd_ready) begin
-                    basesoc_bankmachine1_next_state <= 3'd6;
+                    bankmachine1_next_state <= 3'd6;
                 end
                 basesoc_sdram_bankmachine1_cmd_payload_ras <= 1'd1;
             end
@@ -3876,18 +4154,18 @@ always @(*) begin
             basesoc_sdram_bankmachine1_row_close <= 1'd1;
             basesoc_sdram_bankmachine1_cmd_payload_is_cmd <= 1'd1;
             if ((~basesoc_sdram_bankmachine1_refresh_req)) begin
-                basesoc_bankmachine1_next_state <= 1'd0;
+                bankmachine1_next_state <= 1'd0;
             end
         end
         3'd5: begin
-            basesoc_bankmachine1_next_state <= 2'd3;
+            bankmachine1_next_state <= 2'd3;
         end
         3'd6: begin
-            basesoc_bankmachine1_next_state <= 1'd0;
+            bankmachine1_next_state <= 1'd0;
         end
         default: begin
             if (basesoc_sdram_bankmachine1_refresh_req) begin
-                basesoc_bankmachine1_next_state <= 3'd4;
+                bankmachine1_next_state <= 3'd4;
             end else begin
                 if (basesoc_sdram_bankmachine1_source_source_valid) begin
                     if (basesoc_sdram_bankmachine1_row_opened) begin
@@ -3903,13 +4181,13 @@ always @(*) begin
                             end
                             basesoc_sdram_bankmachine1_cmd_payload_cas <= 1'd1;
                             if ((basesoc_sdram_bankmachine1_cmd_ready & basesoc_sdram_bankmachine1_auto_precharge)) begin
-                                basesoc_bankmachine1_next_state <= 2'd2;
+                                bankmachine1_next_state <= 2'd2;
                             end
                         end else begin
-                            basesoc_bankmachine1_next_state <= 1'd1;
+                            bankmachine1_next_state <= 1'd1;
                         end
                     end else begin
-                        basesoc_bankmachine1_next_state <= 2'd3;
+                        bankmachine1_next_state <= 2'd3;
                     end
                 end
             end
@@ -3992,7 +4270,7 @@ assign basesoc_sdram_bankmachine2_source_source_last = basesoc_sdram_bankmachine
 assign basesoc_sdram_bankmachine2_source_source_payload_we = basesoc_sdram_bankmachine2_pipe_valid_source_payload_we;
 assign basesoc_sdram_bankmachine2_source_source_payload_addr = basesoc_sdram_bankmachine2_pipe_valid_source_payload_addr;
 always @(*) begin
-    basesoc_bankmachine2_next_state <= 3'd0;
+    bankmachine2_next_state <= 3'd0;
     basesoc_sdram_bankmachine2_cmd_payload_cas <= 1'd0;
     basesoc_sdram_bankmachine2_cmd_payload_is_cmd <= 1'd0;
     basesoc_sdram_bankmachine2_cmd_payload_is_read <= 1'd0;
@@ -4006,13 +4284,13 @@ always @(*) begin
     basesoc_sdram_bankmachine2_row_close <= 1'd0;
     basesoc_sdram_bankmachine2_row_col_n_addr_sel <= 1'd0;
     basesoc_sdram_bankmachine2_row_open <= 1'd0;
-    basesoc_bankmachine2_next_state <= basesoc_bankmachine2_state;
-    case (basesoc_bankmachine2_state)
+    bankmachine2_next_state <= bankmachine2_state;
+    case (bankmachine2_state)
         1'd1: begin
             if ((basesoc_sdram_bankmachine2_twtpcon_ready & basesoc_sdram_bankmachine2_trascon_ready)) begin
                 basesoc_sdram_bankmachine2_cmd_valid <= 1'd1;
                 if (basesoc_sdram_bankmachine2_cmd_ready) begin
-                    basesoc_bankmachine2_next_state <= 3'd5;
+                    bankmachine2_next_state <= 3'd5;
                 end
                 basesoc_sdram_bankmachine2_cmd_payload_ras <= 1'd1;
                 basesoc_sdram_bankmachine2_cmd_payload_we <= 1'd1;
@@ -4022,7 +4300,7 @@ always @(*) begin
         end
         2'd2: begin
             if ((basesoc_sdram_bankmachine2_twtpcon_ready & basesoc_sdram_bankmachine2_trascon_ready)) begin
-                basesoc_bankmachine2_next_state <= 3'd5;
+                bankmachine2_next_state <= 3'd5;
             end
             basesoc_sdram_bankmachine2_row_close <= 1'd1;
         end
@@ -4033,7 +4311,7 @@ always @(*) begin
                 basesoc_sdram_bankmachine2_cmd_valid <= 1'd1;
                 basesoc_sdram_bankmachine2_cmd_payload_is_cmd <= 1'd1;
                 if (basesoc_sdram_bankmachine2_cmd_ready) begin
-                    basesoc_bankmachine2_next_state <= 3'd6;
+                    bankmachine2_next_state <= 3'd6;
                 end
                 basesoc_sdram_bankmachine2_cmd_payload_ras <= 1'd1;
             end
@@ -4045,18 +4323,18 @@ always @(*) begin
             basesoc_sdram_bankmachine2_row_close <= 1'd1;
             basesoc_sdram_bankmachine2_cmd_payload_is_cmd <= 1'd1;
             if ((~basesoc_sdram_bankmachine2_refresh_req)) begin
-                basesoc_bankmachine2_next_state <= 1'd0;
+                bankmachine2_next_state <= 1'd0;
             end
         end
         3'd5: begin
-            basesoc_bankmachine2_next_state <= 2'd3;
+            bankmachine2_next_state <= 2'd3;
         end
         3'd6: begin
-            basesoc_bankmachine2_next_state <= 1'd0;
+            bankmachine2_next_state <= 1'd0;
         end
         default: begin
             if (basesoc_sdram_bankmachine2_refresh_req) begin
-                basesoc_bankmachine2_next_state <= 3'd4;
+                bankmachine2_next_state <= 3'd4;
             end else begin
                 if (basesoc_sdram_bankmachine2_source_source_valid) begin
                     if (basesoc_sdram_bankmachine2_row_opened) begin
@@ -4072,13 +4350,13 @@ always @(*) begin
                             end
                             basesoc_sdram_bankmachine2_cmd_payload_cas <= 1'd1;
                             if ((basesoc_sdram_bankmachine2_cmd_ready & basesoc_sdram_bankmachine2_auto_precharge)) begin
-                                basesoc_bankmachine2_next_state <= 2'd2;
+                                bankmachine2_next_state <= 2'd2;
                             end
                         end else begin
-                            basesoc_bankmachine2_next_state <= 1'd1;
+                            bankmachine2_next_state <= 1'd1;
                         end
                     end else begin
-                        basesoc_bankmachine2_next_state <= 2'd3;
+                        bankmachine2_next_state <= 2'd3;
                     end
                 end
             end
@@ -4161,7 +4439,7 @@ assign basesoc_sdram_bankmachine3_source_source_last = basesoc_sdram_bankmachine
 assign basesoc_sdram_bankmachine3_source_source_payload_we = basesoc_sdram_bankmachine3_pipe_valid_source_payload_we;
 assign basesoc_sdram_bankmachine3_source_source_payload_addr = basesoc_sdram_bankmachine3_pipe_valid_source_payload_addr;
 always @(*) begin
-    basesoc_bankmachine3_next_state <= 3'd0;
+    bankmachine3_next_state <= 3'd0;
     basesoc_sdram_bankmachine3_cmd_payload_cas <= 1'd0;
     basesoc_sdram_bankmachine3_cmd_payload_is_cmd <= 1'd0;
     basesoc_sdram_bankmachine3_cmd_payload_is_read <= 1'd0;
@@ -4175,13 +4453,13 @@ always @(*) begin
     basesoc_sdram_bankmachine3_row_close <= 1'd0;
     basesoc_sdram_bankmachine3_row_col_n_addr_sel <= 1'd0;
     basesoc_sdram_bankmachine3_row_open <= 1'd0;
-    basesoc_bankmachine3_next_state <= basesoc_bankmachine3_state;
-    case (basesoc_bankmachine3_state)
+    bankmachine3_next_state <= bankmachine3_state;
+    case (bankmachine3_state)
         1'd1: begin
             if ((basesoc_sdram_bankmachine3_twtpcon_ready & basesoc_sdram_bankmachine3_trascon_ready)) begin
                 basesoc_sdram_bankmachine3_cmd_valid <= 1'd1;
                 if (basesoc_sdram_bankmachine3_cmd_ready) begin
-                    basesoc_bankmachine3_next_state <= 3'd5;
+                    bankmachine3_next_state <= 3'd5;
                 end
                 basesoc_sdram_bankmachine3_cmd_payload_ras <= 1'd1;
                 basesoc_sdram_bankmachine3_cmd_payload_we <= 1'd1;
@@ -4191,7 +4469,7 @@ always @(*) begin
         end
         2'd2: begin
             if ((basesoc_sdram_bankmachine3_twtpcon_ready & basesoc_sdram_bankmachine3_trascon_ready)) begin
-                basesoc_bankmachine3_next_state <= 3'd5;
+                bankmachine3_next_state <= 3'd5;
             end
             basesoc_sdram_bankmachine3_row_close <= 1'd1;
         end
@@ -4202,7 +4480,7 @@ always @(*) begin
                 basesoc_sdram_bankmachine3_cmd_valid <= 1'd1;
                 basesoc_sdram_bankmachine3_cmd_payload_is_cmd <= 1'd1;
                 if (basesoc_sdram_bankmachine3_cmd_ready) begin
-                    basesoc_bankmachine3_next_state <= 3'd6;
+                    bankmachine3_next_state <= 3'd6;
                 end
                 basesoc_sdram_bankmachine3_cmd_payload_ras <= 1'd1;
             end
@@ -4214,18 +4492,18 @@ always @(*) begin
             basesoc_sdram_bankmachine3_row_close <= 1'd1;
             basesoc_sdram_bankmachine3_cmd_payload_is_cmd <= 1'd1;
             if ((~basesoc_sdram_bankmachine3_refresh_req)) begin
-                basesoc_bankmachine3_next_state <= 1'd0;
+                bankmachine3_next_state <= 1'd0;
             end
         end
         3'd5: begin
-            basesoc_bankmachine3_next_state <= 2'd3;
+            bankmachine3_next_state <= 2'd3;
         end
         3'd6: begin
-            basesoc_bankmachine3_next_state <= 1'd0;
+            bankmachine3_next_state <= 1'd0;
         end
         default: begin
             if (basesoc_sdram_bankmachine3_refresh_req) begin
-                basesoc_bankmachine3_next_state <= 3'd4;
+                bankmachine3_next_state <= 3'd4;
             end else begin
                 if (basesoc_sdram_bankmachine3_source_source_valid) begin
                     if (basesoc_sdram_bankmachine3_row_opened) begin
@@ -4241,13 +4519,13 @@ always @(*) begin
                             end
                             basesoc_sdram_bankmachine3_cmd_payload_cas <= 1'd1;
                             if ((basesoc_sdram_bankmachine3_cmd_ready & basesoc_sdram_bankmachine3_auto_precharge)) begin
-                                basesoc_bankmachine3_next_state <= 2'd2;
+                                bankmachine3_next_state <= 2'd2;
                             end
                         end else begin
-                            basesoc_bankmachine3_next_state <= 1'd1;
+                            bankmachine3_next_state <= 1'd1;
                         end
                     end else begin
-                        basesoc_bankmachine3_next_state <= 2'd3;
+                        bankmachine3_next_state <= 2'd3;
                     end
                 end
             end
@@ -4381,7 +4659,6 @@ assign basesoc_sdram_dfi_p1_reset_n = 1'd1;
 assign basesoc_sdram_dfi_p1_cke = {1{basesoc_sdram_steerer2}};
 assign basesoc_sdram_dfi_p1_odt = {1{basesoc_sdram_steerer3}};
 always @(*) begin
-    basesoc_multiplexer_next_state <= 3'd0;
     basesoc_sdram_choose_cmd_cmd_ready <= 1'd0;
     basesoc_sdram_choose_cmd_want_activates <= 1'd0;
     basesoc_sdram_choose_req_cmd_ready <= 1'd0;
@@ -4392,8 +4669,9 @@ always @(*) begin
     basesoc_sdram_en1 <= 1'd0;
     basesoc_sdram_steerer_sel0 <= 2'd0;
     basesoc_sdram_steerer_sel1 <= 2'd0;
-    basesoc_multiplexer_next_state <= basesoc_multiplexer_state;
-    case (basesoc_multiplexer_state)
+    multiplexer_next_state <= 3'd0;
+    multiplexer_next_state <= multiplexer_state;
+    case (multiplexer_state)
         1'd1: begin
             basesoc_sdram_en1 <= 1'd1;
             basesoc_sdram_choose_req_want_writes <= 1'd1;
@@ -4420,30 +4698,30 @@ always @(*) begin
             end
             if (basesoc_sdram_read_available) begin
                 if (((~basesoc_sdram_write_available) | basesoc_sdram_max_time1)) begin
-                    basesoc_multiplexer_next_state <= 2'd3;
+                    multiplexer_next_state <= 2'd3;
                 end
             end
             if (basesoc_sdram_go_to_refresh) begin
-                basesoc_multiplexer_next_state <= 2'd2;
+                multiplexer_next_state <= 2'd2;
             end
         end
         2'd2: begin
             basesoc_sdram_steerer_sel0 <= 2'd3;
             basesoc_sdram_cmd_ready <= 1'd1;
             if (basesoc_sdram_cmd_last) begin
-                basesoc_multiplexer_next_state <= 1'd0;
+                multiplexer_next_state <= 1'd0;
             end
         end
         2'd3: begin
             if (basesoc_sdram_twtrcon_ready) begin
-                basesoc_multiplexer_next_state <= 1'd0;
+                multiplexer_next_state <= 1'd0;
             end
         end
         3'd4: begin
-            basesoc_multiplexer_next_state <= 3'd5;
+            multiplexer_next_state <= 3'd5;
         end
         3'd5: begin
-            basesoc_multiplexer_next_state <= 1'd1;
+            multiplexer_next_state <= 1'd1;
         end
         default: begin
             basesoc_sdram_en0 <= 1'd1;
@@ -4471,51 +4749,51 @@ always @(*) begin
             end
             if (basesoc_sdram_write_available) begin
                 if (((~basesoc_sdram_read_available) | basesoc_sdram_max_time0)) begin
-                    basesoc_multiplexer_next_state <= 3'd4;
+                    multiplexer_next_state <= 3'd4;
                 end
             end
             if (basesoc_sdram_go_to_refresh) begin
-                basesoc_multiplexer_next_state <= 2'd2;
+                multiplexer_next_state <= 2'd2;
             end
         end
     endcase
 end
-assign basesoc_roundrobin0_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked3 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked2 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked1 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked0 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
-assign basesoc_roundrobin0_ce = ((~basesoc_sdram_interface_bank0_valid) & (~basesoc_sdram_interface_bank0_lock));
+assign roundrobin0_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd0) & (~(((locked3 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd0) & (~(((locked2 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd0) & (~(((locked1 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd0) & (~(((locked0 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
+assign roundrobin0_ce = ((~basesoc_sdram_interface_bank0_valid) & (~basesoc_sdram_interface_bank0_lock));
 assign basesoc_sdram_interface_bank0_addr = rhs_array_muxed20;
 assign basesoc_sdram_interface_bank0_we = rhs_array_muxed21;
 assign basesoc_sdram_interface_bank0_valid = rhs_array_muxed22;
-assign basesoc_roundrobin1_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked7 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked6 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked5 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked4 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
-assign basesoc_roundrobin1_ce = ((~basesoc_sdram_interface_bank1_valid) & (~basesoc_sdram_interface_bank1_lock));
+assign roundrobin1_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd1) & (~(((locked7 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd1) & (~(((locked6 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd1) & (~(((locked5 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd1) & (~(((locked4 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
+assign roundrobin1_ce = ((~basesoc_sdram_interface_bank1_valid) & (~basesoc_sdram_interface_bank1_lock));
 assign basesoc_sdram_interface_bank1_addr = rhs_array_muxed23;
 assign basesoc_sdram_interface_bank1_we = rhs_array_muxed24;
 assign basesoc_sdram_interface_bank1_valid = rhs_array_muxed25;
-assign basesoc_roundrobin2_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked11 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked10 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked9 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked8 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
-assign basesoc_roundrobin2_ce = ((~basesoc_sdram_interface_bank2_valid) & (~basesoc_sdram_interface_bank2_lock));
+assign roundrobin2_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd2) & (~(((locked11 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd2) & (~(((locked10 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd2) & (~(((locked9 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd2) & (~(((locked8 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
+assign roundrobin2_ce = ((~basesoc_sdram_interface_bank2_valid) & (~basesoc_sdram_interface_bank2_lock));
 assign basesoc_sdram_interface_bank2_addr = rhs_array_muxed26;
 assign basesoc_sdram_interface_bank2_we = rhs_array_muxed27;
 assign basesoc_sdram_interface_bank2_valid = rhs_array_muxed28;
-assign basesoc_roundrobin3_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked15 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked14 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked13 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked12 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
-assign basesoc_roundrobin3_ce = ((~basesoc_sdram_interface_bank3_valid) & (~basesoc_sdram_interface_bank3_lock));
+assign roundrobin3_request = {(((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd3) & (~(((locked15 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid), (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd3) & (~(((locked14 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid), (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd3) & (~(((locked13 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid), (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd3) & (~(((locked12 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid)};
+assign roundrobin3_ce = ((~basesoc_sdram_interface_bank3_valid) & (~basesoc_sdram_interface_bank3_lock));
 assign basesoc_sdram_interface_bank3_addr = rhs_array_muxed29;
 assign basesoc_sdram_interface_bank3_we = rhs_array_muxed30;
 assign basesoc_sdram_interface_bank3_valid = rhs_array_muxed31;
-assign basesoc_litedramnativeport0_cmd_ready = ((((1'd0 | (((basesoc_roundrobin0_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked0 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0)))))) & basesoc_sdram_interface_bank0_ready)) | (((basesoc_roundrobin1_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked4 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0)))))) & basesoc_sdram_interface_bank1_ready)) | (((basesoc_roundrobin2_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked8 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0)))))) & basesoc_sdram_interface_bank2_ready)) | (((basesoc_roundrobin3_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked12 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0)))))) & basesoc_sdram_interface_bank3_ready));
-assign basesoc_litedramnativeport1_cmd_ready = ((((1'd0 | (((basesoc_roundrobin0_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked1 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1)))))) & basesoc_sdram_interface_bank0_ready)) | (((basesoc_roundrobin1_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked5 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1)))))) & basesoc_sdram_interface_bank1_ready)) | (((basesoc_roundrobin2_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked9 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1)))))) & basesoc_sdram_interface_bank2_ready)) | (((basesoc_roundrobin3_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked13 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1)))))) & basesoc_sdram_interface_bank3_ready));
-assign basesoc_litedramnativeport2_cmd_ready = ((((1'd0 | (((basesoc_roundrobin0_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked2 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2)))))) & basesoc_sdram_interface_bank0_ready)) | (((basesoc_roundrobin1_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked6 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2)))))) & basesoc_sdram_interface_bank1_ready)) | (((basesoc_roundrobin2_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked10 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2)))))) & basesoc_sdram_interface_bank2_ready)) | (((basesoc_roundrobin3_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked14 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2)))))) & basesoc_sdram_interface_bank3_ready));
-assign basesoc_litedramcrossbar_cmd_ready = ((((1'd0 | (((basesoc_roundrobin0_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked3 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3)))))) & basesoc_sdram_interface_bank0_ready)) | (((basesoc_roundrobin1_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked7 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3)))))) & basesoc_sdram_interface_bank1_ready)) | (((basesoc_roundrobin2_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked11 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3)))))) & basesoc_sdram_interface_bank2_ready)) | (((basesoc_roundrobin3_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked15 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3)))))) & basesoc_sdram_interface_bank3_ready));
-assign basesoc_litedramnativeport0_wdata_ready = basesoc_new_master_wdata_ready0;
-assign basesoc_litedramnativeport1_wdata_ready = basesoc_new_master_wdata_ready1;
-assign basesoc_litedramnativeport2_wdata_ready = basesoc_new_master_wdata_ready2;
-assign basesoc_litedramcrossbar_wdata_ready = basesoc_new_master_wdata_ready3;
-assign basesoc_litedramnativeport0_rdata_valid = basesoc_new_master_rdata_valid3;
-assign basesoc_litedramnativeport1_rdata_valid = basesoc_new_master_rdata_valid7;
-assign basesoc_litedramnativeport2_rdata_valid = basesoc_new_master_rdata_valid11;
-assign basesoc_litedramcrossbar_rdata_valid = basesoc_new_master_rdata_valid15;
+assign basesoc_litedramnativeport0_cmd_ready = ((((1'd0 | (((roundrobin0_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd0) & (~(((locked0 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0)))))) & basesoc_sdram_interface_bank0_ready)) | (((roundrobin1_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd1) & (~(((locked4 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0)))))) & basesoc_sdram_interface_bank1_ready)) | (((roundrobin2_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd2) & (~(((locked8 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0)))))) & basesoc_sdram_interface_bank2_ready)) | (((roundrobin3_grant == 1'd0) & ((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd3) & (~(((locked12 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0)))))) & basesoc_sdram_interface_bank3_ready));
+assign basesoc_litedramnativeport1_cmd_ready = ((((1'd0 | (((roundrobin0_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd0) & (~(((locked1 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1)))))) & basesoc_sdram_interface_bank0_ready)) | (((roundrobin1_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd1) & (~(((locked5 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1)))))) & basesoc_sdram_interface_bank1_ready)) | (((roundrobin2_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd2) & (~(((locked9 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1)))))) & basesoc_sdram_interface_bank2_ready)) | (((roundrobin3_grant == 1'd1) & ((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd3) & (~(((locked13 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1)))))) & basesoc_sdram_interface_bank3_ready));
+assign basesoc_litedramnativeport2_cmd_ready = ((((1'd0 | (((roundrobin0_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd0) & (~(((locked2 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2)))))) & basesoc_sdram_interface_bank0_ready)) | (((roundrobin1_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd1) & (~(((locked6 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2)))))) & basesoc_sdram_interface_bank1_ready)) | (((roundrobin2_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd2) & (~(((locked10 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2)))))) & basesoc_sdram_interface_bank2_ready)) | (((roundrobin3_grant == 2'd2) & ((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd3) & (~(((locked14 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2)))))) & basesoc_sdram_interface_bank3_ready));
+assign basesoc_litedramcrossbar_cmd_ready = ((((1'd0 | (((roundrobin0_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd0) & (~(((locked3 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3)))))) & basesoc_sdram_interface_bank0_ready)) | (((roundrobin1_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd1) & (~(((locked7 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3)))))) & basesoc_sdram_interface_bank1_ready)) | (((roundrobin2_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd2) & (~(((locked11 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3)))))) & basesoc_sdram_interface_bank2_ready)) | (((roundrobin3_grant == 2'd3) & ((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd3) & (~(((locked15 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3)))))) & basesoc_sdram_interface_bank3_ready));
+assign basesoc_litedramnativeport0_wdata_ready = new_master_wdata_ready0;
+assign basesoc_litedramnativeport1_wdata_ready = new_master_wdata_ready1;
+assign basesoc_litedramnativeport2_wdata_ready = new_master_wdata_ready2;
+assign basesoc_litedramcrossbar_wdata_ready = new_master_wdata_ready3;
+assign basesoc_litedramnativeport0_rdata_valid = new_master_rdata_valid3;
+assign basesoc_litedramnativeport1_rdata_valid = new_master_rdata_valid7;
+assign basesoc_litedramnativeport2_rdata_valid = new_master_rdata_valid11;
+assign basesoc_litedramcrossbar_rdata_valid = new_master_rdata_valid15;
 always @(*) begin
     basesoc_sdram_interface_wdata <= 32'd0;
     basesoc_sdram_interface_wdata_we <= 4'd0;
-    case ({basesoc_new_master_wdata_ready3, basesoc_new_master_wdata_ready2, basesoc_new_master_wdata_ready1, basesoc_new_master_wdata_ready0})
+    case ({new_master_wdata_ready3, new_master_wdata_ready2, new_master_wdata_ready1, new_master_wdata_ready0})
         1'd1: begin
             basesoc_sdram_interface_wdata <= basesoc_litedramnativeport0_wdata_payload_data;
             basesoc_sdram_interface_wdata_we <= basesoc_litedramnativeport0_wdata_payload_we;
@@ -4576,16 +4854,16 @@ always @(*) begin
     basesoc_litedram_wb_ack <= 1'd0;
     basesoc_litedram_wb_dat_r <= 32'd0;
     basesoc_litedramnativeport2_cmd_valid <= 1'd0;
-    basesoc_litedramwishbone2native_next_state <= 2'd0;
-    basesoc_litedramwishbone2native_next_state <= basesoc_litedramwishbone2native_state;
-    case (basesoc_litedramwishbone2native_state)
+    litedramwishbone2native_next_state <= 2'd0;
+    litedramwishbone2native_next_state <= litedramwishbone2native_state;
+    case (litedramwishbone2native_state)
         1'd1: begin
             basesoc_is_ongoing <= 1'd1;
             basesoc_aborted_litedramwishbone2native_next_value <= ((~basesoc_litedram_wb_cyc) | basesoc_aborted);
             basesoc_aborted_litedramwishbone2native_next_value_ce <= 1'd1;
             if ((basesoc_litedramnativeport2_wdata_valid & basesoc_litedramnativeport2_wdata_ready)) begin
                 basesoc_litedram_wb_ack <= (basesoc_litedram_wb_cyc & (~basesoc_aborted));
-                basesoc_litedramwishbone2native_next_state <= 1'd0;
+                litedramwishbone2native_next_state <= 1'd0;
             end
         end
         2'd2: begin
@@ -4594,16 +4872,16 @@ always @(*) begin
             if (basesoc_litedramnativeport2_rdata_valid) begin
                 basesoc_litedram_wb_ack <= (basesoc_litedram_wb_cyc & (~basesoc_aborted));
                 basesoc_litedram_wb_dat_r <= basesoc_litedramnativeport2_rdata_payload_data;
-                basesoc_litedramwishbone2native_next_state <= 1'd0;
+                litedramwishbone2native_next_state <= 1'd0;
             end
         end
         default: begin
             basesoc_litedramnativeport2_cmd_valid <= (basesoc_litedram_wb_cyc & basesoc_litedram_wb_stb);
             if (((basesoc_litedramnativeport2_cmd_valid & basesoc_litedramnativeport2_cmd_ready) & basesoc_litedram_wb_we)) begin
-                basesoc_litedramwishbone2native_next_state <= 1'd1;
+                litedramwishbone2native_next_state <= 1'd1;
             end
             if (((basesoc_litedramnativeport2_cmd_valid & basesoc_litedramnativeport2_cmd_ready) & (~basesoc_litedram_wb_we))) begin
-                basesoc_litedramwishbone2native_next_state <= 2'd2;
+                litedramwishbone2native_next_state <= 2'd2;
             end
             basesoc_aborted_litedramwishbone2native_next_value <= 1'd0;
             basesoc_aborted_litedramwishbone2native_next_value_ce <= 1'd1;
@@ -4642,7 +4920,6 @@ end
 assign basesoc_vtg_reset = (~basesoc_vtg_enable);
 assign basesoc_vtg_source_payload_de = (basesoc_vtg_hactive & basesoc_vtg_vactive);
 always @(*) begin
-    basesoc_clockdomainsrenamer_next_state <= 1'd0;
     basesoc_vtg_hactive_clockdomainsrenamer_next_value0 <= 1'd0;
     basesoc_vtg_hactive_clockdomainsrenamer_next_value_ce0 <= 1'd0;
     basesoc_vtg_source_payload_hcount_clockdomainsrenamer_next_value4 <= 12'd0;
@@ -4660,8 +4937,9 @@ always @(*) begin
     basesoc_vtg_source_valid <= 1'd0;
     basesoc_vtg_vactive_clockdomainsrenamer_next_value1 <= 1'd0;
     basesoc_vtg_vactive_clockdomainsrenamer_next_value_ce1 <= 1'd0;
-    basesoc_clockdomainsrenamer_next_state <= basesoc_clockdomainsrenamer_state;
-    case (basesoc_clockdomainsrenamer_state)
+    clockdomainsrenamer_next_state <= 1'd0;
+    clockdomainsrenamer_next_state <= clockdomainsrenamer_state;
+    case (clockdomainsrenamer_state)
         1'd1: begin
             basesoc_vtg_source_valid <= 1'd1;
             if (basesoc_vtg_source_ready) begin
@@ -4726,7 +5004,7 @@ always @(*) begin
             basesoc_vtg_source_payload_hcount_clockdomainsrenamer_next_value_ce4 <= 1'd1;
             basesoc_vtg_source_payload_vcount_clockdomainsrenamer_next_value5 <= 1'd0;
             basesoc_vtg_source_payload_vcount_clockdomainsrenamer_next_value_ce5 <= 1'd1;
-            basesoc_clockdomainsrenamer_next_state <= 1'd1;
+            clockdomainsrenamer_next_state <= 1'd1;
         end
     endcase
 end
@@ -4835,11 +5113,11 @@ always @(*) begin
     basesoc_videoframebuffer_dma_sink_sink_payload_address <= 24'd0;
     basesoc_videoframebuffer_dma_sink_sink_valid <= 1'd0;
     basesoc_videoframebuffer_litedramdmareader_done_status <= 1'd0;
-    basesoc_videoframebuffer_litedramdmareader_next_state <= 2'd0;
     basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value <= 24'd0;
     basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value_ce <= 1'd0;
-    basesoc_videoframebuffer_litedramdmareader_next_state <= basesoc_videoframebuffer_litedramdmareader_state;
-    case (basesoc_videoframebuffer_litedramdmareader_state)
+    videoframebuffer_litedramdmareader_next_state <= 2'd0;
+    videoframebuffer_litedramdmareader_next_state <= videoframebuffer_litedramdmareader_state;
+    case (videoframebuffer_litedramdmareader_state)
         1'd1: begin
             basesoc_videoframebuffer_dma_sink_sink_valid <= 1'd1;
             basesoc_videoframebuffer_dma_sink_sink_last <= (basesoc_videoframebuffer_litedramdmareader_offset == (basesoc_videoframebuffer_litedramdmareader_length - 1'd1));
@@ -4852,7 +5130,7 @@ always @(*) begin
                         basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value <= 1'd0;
                         basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value_ce <= 1'd1;
                     end else begin
-                        basesoc_videoframebuffer_litedramdmareader_next_state <= 2'd2;
+                        videoframebuffer_litedramdmareader_next_state <= 2'd2;
                     end
                 end
             end
@@ -4863,7 +5141,7 @@ always @(*) begin
         default: begin
             basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value <= 1'd0;
             basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value_ce <= 1'd1;
-            basesoc_videoframebuffer_litedramdmareader_next_state <= 1'd1;
+            videoframebuffer_litedramdmareader_next_state <= 1'd1;
         end
     endcase
 end
@@ -4943,14 +5221,14 @@ always @(*) begin
     basesoc_videoframebuffer_cdc_source_source_ready <= 1'd0;
     basesoc_videoframebuffer_first_resetinserter_next_value <= 1'd0;
     basesoc_videoframebuffer_first_resetinserter_next_value_ce <= 1'd0;
-    basesoc_videoframebuffer_resetinserter_next_state <= 1'd0;
     basesoc_videoframebuffer_source_payload_de <= 1'd0;
     basesoc_videoframebuffer_source_payload_hsync <= 1'd0;
     basesoc_videoframebuffer_source_payload_vsync <= 1'd0;
     basesoc_videoframebuffer_source_valid <= 1'd0;
     basesoc_videoframebuffer_vtg_sink_ready <= 1'd0;
-    basesoc_videoframebuffer_resetinserter_next_state <= basesoc_videoframebuffer_resetinserter_state;
-    case (basesoc_videoframebuffer_resetinserter_state)
+    videoframebuffer_resetinserter_next_state <= 1'd0;
+    videoframebuffer_resetinserter_next_state <= videoframebuffer_resetinserter_state;
+    case (videoframebuffer_resetinserter_state)
         1'd1: begin
             basesoc_videoframebuffer_vtg_sink_ready <= 1'd1;
             if ((basesoc_videoframebuffer_vtg_sink_valid & basesoc_videoframebuffer_vtg_sink_payload_de)) begin
@@ -4963,7 +5241,7 @@ always @(*) begin
                 if ((basesoc_videoframebuffer_cdc_source_source_valid & basesoc_videoframebuffer_cdc_source_source_last)) begin
                     basesoc_videoframebuffer_first_resetinserter_next_value <= 1'd0;
                     basesoc_videoframebuffer_first_resetinserter_next_value_ce <= 1'd1;
-                    basesoc_videoframebuffer_resetinserter_next_state <= 1'd0;
+                    videoframebuffer_resetinserter_next_state <= 1'd0;
                 end
             end
             basesoc_videoframebuffer_source_payload_hsync <= basesoc_videoframebuffer_vtg_sink_payload_hsync;
@@ -4978,7 +5256,7 @@ always @(*) begin
                 basesoc_videoframebuffer_first_resetinserter_next_value_ce <= 1'd1;
             end
             if ((basesoc_videoframebuffer_vtg_sink_valid & basesoc_videoframebuffer_vtg_sink_last)) begin
-                basesoc_videoframebuffer_resetinserter_next_state <= 1'd1;
+                videoframebuffer_resetinserter_next_state <= 1'd1;
             end
             basesoc_videoframebuffer_source_payload_hsync <= basesoc_videoframebuffer_vtg_sink_payload_hsync;
             basesoc_videoframebuffer_source_payload_vsync <= basesoc_videoframebuffer_vtg_sink_payload_vsync;
@@ -5036,15 +5314,15 @@ assign unix_seconds_status = apf_rtc_unix_seconds;
 assign date_bcd_status = apf_rtc_date_bcd;
 assign time_bcd_status = apf_rtc_time_bcd;
 assign jtag_clk = basesoc_jtag_uart_phy_jtag_tck;
-assign basesoc_jtag_uart_phy_tx_cdc_sink_valid = basesoc_jtag_uart_phy_sink_sink_valid;
-assign basesoc_jtag_uart_phy_tx_cdc_sink_first = basesoc_jtag_uart_phy_sink_sink_first;
-assign basesoc_jtag_uart_phy_tx_cdc_sink_last = basesoc_jtag_uart_phy_sink_sink_last;
-assign basesoc_jtag_uart_phy_tx_cdc_sink_payload_data = basesoc_jtag_uart_phy_sink_sink_payload_data;
-assign basesoc_jtag_uart_phy_source_source_valid = basesoc_jtag_uart_phy_rx_cdc_source_valid;
-assign basesoc_jtag_uart_phy_rx_cdc_source_ready = basesoc_jtag_uart_phy_source_source_ready;
-assign basesoc_jtag_uart_phy_source_source_first = basesoc_jtag_uart_phy_rx_cdc_source_first;
-assign basesoc_jtag_uart_phy_source_source_last = basesoc_jtag_uart_phy_rx_cdc_source_last;
-assign basesoc_jtag_uart_phy_source_source_payload_data = basesoc_jtag_uart_phy_rx_cdc_source_payload_data;
+assign basesoc_jtag_uart_phy_tx_cdc_sink_sink_valid = basesoc_jtag_uart_phy_sink_valid;
+assign basesoc_jtag_uart_phy_tx_cdc_sink_sink_first = basesoc_jtag_uart_phy_sink_first;
+assign basesoc_jtag_uart_phy_tx_cdc_sink_sink_last = basesoc_jtag_uart_phy_sink_last;
+assign basesoc_jtag_uart_phy_tx_cdc_sink_sink_payload_data = basesoc_jtag_uart_phy_sink_payload_data;
+assign basesoc_jtag_uart_phy_source_valid = basesoc_jtag_uart_phy_rx_cdc_source_source_valid;
+assign basesoc_jtag_uart_phy_rx_cdc_source_source_ready = basesoc_jtag_uart_phy_source_ready;
+assign basesoc_jtag_uart_phy_source_first = basesoc_jtag_uart_phy_rx_cdc_source_source_first;
+assign basesoc_jtag_uart_phy_source_last = basesoc_jtag_uart_phy_rx_cdc_source_source_last;
+assign basesoc_jtag_uart_phy_source_payload_data = basesoc_jtag_uart_phy_rx_cdc_source_source_payload_data;
 assign basesoc_jtag_uart_phy_fsm_reset = (basesoc_jtag_uart_phy_jtag_reset | basesoc_jtag_uart_phy_jtag_capture);
 assign jtag_inv_clk = (~jtag_clk);
 assign jtag_inv_rst = jtag_rst;
@@ -5072,16 +5350,16 @@ always @(*) begin
     basesoc_jtag_uart_phy_jtag_ongoing7 <= 1'd0;
     basesoc_jtag_uart_phy_jtag_ongoing8 <= 1'd0;
     basesoc_jtag_uart_phy_jtag_ongoing9 <= 1'd0;
-    basesoc_jtagphy_alterajtag_next_state <= 4'd0;
-    basesoc_jtagphy_alterajtag_next_state <= basesoc_jtagphy_alterajtag_state;
-    case (basesoc_jtagphy_alterajtag_state)
+    jtagphy_alterajtag_next_state <= 4'd0;
+    jtagphy_alterajtag_next_state <= jtagphy_alterajtag_state;
+    case (jtagphy_alterajtag_state)
         1'd1: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 1'd1;
+                    jtagphy_alterajtag_next_state <= 1'd1;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 2'd2;
+                    jtagphy_alterajtag_next_state <= 2'd2;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing1 <= 1'd1;
@@ -5089,10 +5367,10 @@ always @(*) begin
         2'd2: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 2'd3;
+                    jtagphy_alterajtag_next_state <= 2'd3;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd9;
+                    jtagphy_alterajtag_next_state <= 4'd9;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing2 <= 1'd1;
@@ -5100,10 +5378,10 @@ always @(*) begin
         2'd3: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd4;
+                    jtagphy_alterajtag_next_state <= 3'd4;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd5;
+                    jtagphy_alterajtag_next_state <= 3'd5;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing3 <= 1'd1;
@@ -5111,10 +5389,10 @@ always @(*) begin
         3'd4: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd4;
+                    jtagphy_alterajtag_next_state <= 3'd4;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd5;
+                    jtagphy_alterajtag_next_state <= 3'd5;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing4 <= 1'd1;
@@ -5122,10 +5400,10 @@ always @(*) begin
         3'd5: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd6;
+                    jtagphy_alterajtag_next_state <= 3'd6;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd8;
+                    jtagphy_alterajtag_next_state <= 4'd8;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing5 <= 1'd1;
@@ -5133,10 +5411,10 @@ always @(*) begin
         3'd6: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd6;
+                    jtagphy_alterajtag_next_state <= 3'd6;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd7;
+                    jtagphy_alterajtag_next_state <= 3'd7;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing6 <= 1'd1;
@@ -5144,10 +5422,10 @@ always @(*) begin
         3'd7: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 3'd4;
+                    jtagphy_alterajtag_next_state <= 3'd4;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd8;
+                    jtagphy_alterajtag_next_state <= 4'd8;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing7 <= 1'd1;
@@ -5155,10 +5433,10 @@ always @(*) begin
         4'd8: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 1'd1;
+                    jtagphy_alterajtag_next_state <= 1'd1;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 2'd2;
+                    jtagphy_alterajtag_next_state <= 2'd2;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing8 <= 1'd1;
@@ -5166,10 +5444,10 @@ always @(*) begin
         4'd9: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd10;
+                    jtagphy_alterajtag_next_state <= 4'd10;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 1'd0;
+                    jtagphy_alterajtag_next_state <= 1'd0;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing9 <= 1'd1;
@@ -5177,10 +5455,10 @@ always @(*) begin
         4'd10: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd11;
+                    jtagphy_alterajtag_next_state <= 4'd11;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd12;
+                    jtagphy_alterajtag_next_state <= 4'd12;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing10 <= 1'd1;
@@ -5188,10 +5466,10 @@ always @(*) begin
         4'd11: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd11;
+                    jtagphy_alterajtag_next_state <= 4'd11;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd12;
+                    jtagphy_alterajtag_next_state <= 4'd12;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing11 <= 1'd1;
@@ -5199,10 +5477,10 @@ always @(*) begin
         4'd12: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd13;
+                    jtagphy_alterajtag_next_state <= 4'd13;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd15;
+                    jtagphy_alterajtag_next_state <= 4'd15;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing12 <= 1'd1;
@@ -5210,10 +5488,10 @@ always @(*) begin
         4'd13: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd13;
+                    jtagphy_alterajtag_next_state <= 4'd13;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd14;
+                    jtagphy_alterajtag_next_state <= 4'd14;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing13 <= 1'd1;
@@ -5221,10 +5499,10 @@ always @(*) begin
         4'd14: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd11;
+                    jtagphy_alterajtag_next_state <= 4'd11;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 4'd15;
+                    jtagphy_alterajtag_next_state <= 4'd15;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing14 <= 1'd1;
@@ -5232,10 +5510,10 @@ always @(*) begin
         4'd15: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 1'd1;
+                    jtagphy_alterajtag_next_state <= 1'd1;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 2'd2;
+                    jtagphy_alterajtag_next_state <= 2'd2;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing15 <= 1'd1;
@@ -5243,94 +5521,120 @@ always @(*) begin
         default: begin
             case (basesoc_jtag_uart_phy_jtag_tms)
                 1'd0: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 1'd1;
+                    jtagphy_alterajtag_next_state <= 1'd1;
                 end
                 1'd1: begin
-                    basesoc_jtagphy_alterajtag_next_state <= 1'd0;
+                    jtagphy_alterajtag_next_state <= 1'd0;
                 end
             endcase
             basesoc_jtag_uart_phy_jtag_ongoing0 <= 1'd1;
         end
     endcase
 end
-assign basesoc_jtag_uart_phy_tx_cdc_asyncfifo_din = {basesoc_jtag_uart_phy_tx_cdc_fifo_in_last, basesoc_jtag_uart_phy_tx_cdc_fifo_in_first, basesoc_jtag_uart_phy_tx_cdc_fifo_in_payload_data};
-assign {basesoc_jtag_uart_phy_tx_cdc_fifo_out_last, basesoc_jtag_uart_phy_tx_cdc_fifo_out_first, basesoc_jtag_uart_phy_tx_cdc_fifo_out_payload_data} = basesoc_jtag_uart_phy_tx_cdc_asyncfifo_dout;
-assign basesoc_jtag_uart_phy_tx_cdc_sink_ready = basesoc_jtag_uart_phy_tx_cdc_asyncfifo_writable;
-assign basesoc_jtag_uart_phy_tx_cdc_asyncfifo_we = basesoc_jtag_uart_phy_tx_cdc_sink_valid;
-assign basesoc_jtag_uart_phy_tx_cdc_fifo_in_first = basesoc_jtag_uart_phy_tx_cdc_sink_first;
-assign basesoc_jtag_uart_phy_tx_cdc_fifo_in_last = basesoc_jtag_uart_phy_tx_cdc_sink_last;
-assign basesoc_jtag_uart_phy_tx_cdc_fifo_in_payload_data = basesoc_jtag_uart_phy_tx_cdc_sink_payload_data;
-assign basesoc_jtag_uart_phy_tx_cdc_source_valid = basesoc_jtag_uart_phy_tx_cdc_asyncfifo_readable;
-assign basesoc_jtag_uart_phy_tx_cdc_source_first = basesoc_jtag_uart_phy_tx_cdc_fifo_out_first;
-assign basesoc_jtag_uart_phy_tx_cdc_source_last = basesoc_jtag_uart_phy_tx_cdc_fifo_out_last;
-assign basesoc_jtag_uart_phy_tx_cdc_source_payload_data = basesoc_jtag_uart_phy_tx_cdc_fifo_out_payload_data;
-assign basesoc_jtag_uart_phy_tx_cdc_asyncfifo_re = basesoc_jtag_uart_phy_tx_cdc_source_ready;
-assign basesoc_jtag_uart_phy_tx_cdc_graycounter0_ce = (basesoc_jtag_uart_phy_tx_cdc_asyncfifo_writable & basesoc_jtag_uart_phy_tx_cdc_asyncfifo_we);
-assign basesoc_jtag_uart_phy_tx_cdc_graycounter1_ce = (basesoc_jtag_uart_phy_tx_cdc_asyncfifo_readable & basesoc_jtag_uart_phy_tx_cdc_asyncfifo_re);
-assign basesoc_jtag_uart_phy_tx_cdc_asyncfifo_writable = (((basesoc_jtag_uart_phy_tx_cdc_graycounter0_q[2] == basesoc_jtag_uart_phy_tx_cdc_consume_wdomain[2]) | (basesoc_jtag_uart_phy_tx_cdc_graycounter0_q[1] == basesoc_jtag_uart_phy_tx_cdc_consume_wdomain[1])) | (basesoc_jtag_uart_phy_tx_cdc_graycounter0_q[0] != basesoc_jtag_uart_phy_tx_cdc_consume_wdomain[0]));
-assign basesoc_jtag_uart_phy_tx_cdc_asyncfifo_readable = (basesoc_jtag_uart_phy_tx_cdc_graycounter1_q != basesoc_jtag_uart_phy_tx_cdc_produce_rdomain);
-assign basesoc_jtag_uart_phy_tx_cdc_wrport_adr = basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_binary[1:0];
-assign basesoc_jtag_uart_phy_tx_cdc_wrport_dat_w = basesoc_jtag_uart_phy_tx_cdc_asyncfifo_din;
-assign basesoc_jtag_uart_phy_tx_cdc_wrport_we = basesoc_jtag_uart_phy_tx_cdc_graycounter0_ce;
-assign basesoc_jtag_uart_phy_tx_cdc_rdport_adr = basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary[1:0];
-assign basesoc_jtag_uart_phy_tx_cdc_asyncfifo_dout = basesoc_jtag_uart_phy_tx_cdc_rdport_dat_r;
+assign from10216_clk = sys_jtag_clk;
+assign to10216_clk = jtag_clk;
+assign basesoc_jtag_uart_phy_tx_cdc_cd_rst = (sys_jtag_rst | jtag_rst);
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_sink_valid = basesoc_jtag_uart_phy_tx_cdc_sink_sink_valid;
+assign basesoc_jtag_uart_phy_tx_cdc_sink_sink_ready = basesoc_jtag_uart_phy_tx_cdc_cdc_sink_ready;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_sink_first = basesoc_jtag_uart_phy_tx_cdc_sink_sink_first;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_sink_last = basesoc_jtag_uart_phy_tx_cdc_sink_sink_last;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_sink_payload_data = basesoc_jtag_uart_phy_tx_cdc_sink_sink_payload_data;
+assign basesoc_jtag_uart_phy_tx_cdc_source_source_valid = basesoc_jtag_uart_phy_tx_cdc_cdc_source_valid;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_source_ready = basesoc_jtag_uart_phy_tx_cdc_source_source_ready;
+assign basesoc_jtag_uart_phy_tx_cdc_source_source_first = basesoc_jtag_uart_phy_tx_cdc_cdc_source_first;
+assign basesoc_jtag_uart_phy_tx_cdc_source_source_last = basesoc_jtag_uart_phy_tx_cdc_cdc_source_last;
+assign basesoc_jtag_uart_phy_tx_cdc_source_source_payload_data = basesoc_jtag_uart_phy_tx_cdc_cdc_source_payload_data;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_din = {basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_last, basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_first, basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_payload_data};
+assign {basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_last, basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_first, basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_payload_data} = basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_dout;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_sink_ready = basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_writable;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_we = basesoc_jtag_uart_phy_tx_cdc_cdc_sink_valid;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_first = basesoc_jtag_uart_phy_tx_cdc_cdc_sink_first;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_last = basesoc_jtag_uart_phy_tx_cdc_cdc_sink_last;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_in_payload_data = basesoc_jtag_uart_phy_tx_cdc_cdc_sink_payload_data;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_source_valid = basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_readable;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_source_first = basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_first;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_source_last = basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_last;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_source_payload_data = basesoc_jtag_uart_phy_tx_cdc_cdc_fifo_out_payload_data;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_re = basesoc_jtag_uart_phy_tx_cdc_cdc_source_ready;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_ce = (basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_writable & basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_we);
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_ce = (basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_readable & basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_re);
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_writable = (((basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q[2] == basesoc_jtag_uart_phy_tx_cdc_cdc_consume_wdomain[2]) | (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q[1] == basesoc_jtag_uart_phy_tx_cdc_cdc_consume_wdomain[1])) | (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q[0] != basesoc_jtag_uart_phy_tx_cdc_cdc_consume_wdomain[0]));
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_readable = (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q != basesoc_jtag_uart_phy_tx_cdc_cdc_produce_rdomain);
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_adr = basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_binary[1:0];
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_dat_w = basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_din;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_we = basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_ce;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_rdport_adr = basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary[1:0];
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_asyncfifo_dout = basesoc_jtag_uart_phy_tx_cdc_cdc_rdport_dat_r;
 always @(*) begin
-    basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary <= 3'd0;
-    if (basesoc_jtag_uart_phy_tx_cdc_graycounter0_ce) begin
-        basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary <= (basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_binary + 1'd1);
+    basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary <= 3'd0;
+    if (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_ce) begin
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary <= (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_binary + 1'd1);
     end else begin
-        basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary <= basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_binary;
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_binary;
     end
 end
-assign basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next = (basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary ^ basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary[2:1]);
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next = (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary ^ basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary[2:1]);
 always @(*) begin
-    basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary <= 3'd0;
-    if (basesoc_jtag_uart_phy_tx_cdc_graycounter1_ce) begin
-        basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary <= (basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_binary + 1'd1);
+    basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary <= 3'd0;
+    if (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_ce) begin
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary <= (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_binary + 1'd1);
     end else begin
-        basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary <= basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_binary;
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_binary;
     end
 end
-assign basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next = (basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary ^ basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary[2:1]);
-assign basesoc_jtag_uart_phy_rx_cdc_asyncfifo_din = {basesoc_jtag_uart_phy_rx_cdc_fifo_in_last, basesoc_jtag_uart_phy_rx_cdc_fifo_in_first, basesoc_jtag_uart_phy_rx_cdc_fifo_in_payload_data};
-assign {basesoc_jtag_uart_phy_rx_cdc_fifo_out_last, basesoc_jtag_uart_phy_rx_cdc_fifo_out_first, basesoc_jtag_uart_phy_rx_cdc_fifo_out_payload_data} = basesoc_jtag_uart_phy_rx_cdc_asyncfifo_dout;
-assign basesoc_jtag_uart_phy_rx_cdc_sink_ready = basesoc_jtag_uart_phy_rx_cdc_asyncfifo_writable;
-assign basesoc_jtag_uart_phy_rx_cdc_asyncfifo_we = basesoc_jtag_uart_phy_rx_cdc_sink_valid;
-assign basesoc_jtag_uart_phy_rx_cdc_fifo_in_first = basesoc_jtag_uart_phy_rx_cdc_sink_first;
-assign basesoc_jtag_uart_phy_rx_cdc_fifo_in_last = basesoc_jtag_uart_phy_rx_cdc_sink_last;
-assign basesoc_jtag_uart_phy_rx_cdc_fifo_in_payload_data = basesoc_jtag_uart_phy_rx_cdc_sink_payload_data;
-assign basesoc_jtag_uart_phy_rx_cdc_source_valid = basesoc_jtag_uart_phy_rx_cdc_asyncfifo_readable;
-assign basesoc_jtag_uart_phy_rx_cdc_source_first = basesoc_jtag_uart_phy_rx_cdc_fifo_out_first;
-assign basesoc_jtag_uart_phy_rx_cdc_source_last = basesoc_jtag_uart_phy_rx_cdc_fifo_out_last;
-assign basesoc_jtag_uart_phy_rx_cdc_source_payload_data = basesoc_jtag_uart_phy_rx_cdc_fifo_out_payload_data;
-assign basesoc_jtag_uart_phy_rx_cdc_asyncfifo_re = basesoc_jtag_uart_phy_rx_cdc_source_ready;
-assign basesoc_jtag_uart_phy_rx_cdc_graycounter0_ce = (basesoc_jtag_uart_phy_rx_cdc_asyncfifo_writable & basesoc_jtag_uart_phy_rx_cdc_asyncfifo_we);
-assign basesoc_jtag_uart_phy_rx_cdc_graycounter1_ce = (basesoc_jtag_uart_phy_rx_cdc_asyncfifo_readable & basesoc_jtag_uart_phy_rx_cdc_asyncfifo_re);
-assign basesoc_jtag_uart_phy_rx_cdc_asyncfifo_writable = (((basesoc_jtag_uart_phy_rx_cdc_graycounter0_q[2] == basesoc_jtag_uart_phy_rx_cdc_consume_wdomain[2]) | (basesoc_jtag_uart_phy_rx_cdc_graycounter0_q[1] == basesoc_jtag_uart_phy_rx_cdc_consume_wdomain[1])) | (basesoc_jtag_uart_phy_rx_cdc_graycounter0_q[0] != basesoc_jtag_uart_phy_rx_cdc_consume_wdomain[0]));
-assign basesoc_jtag_uart_phy_rx_cdc_asyncfifo_readable = (basesoc_jtag_uart_phy_rx_cdc_graycounter1_q != basesoc_jtag_uart_phy_rx_cdc_produce_rdomain);
-assign basesoc_jtag_uart_phy_rx_cdc_wrport_adr = basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_binary[1:0];
-assign basesoc_jtag_uart_phy_rx_cdc_wrport_dat_w = basesoc_jtag_uart_phy_rx_cdc_asyncfifo_din;
-assign basesoc_jtag_uart_phy_rx_cdc_wrport_we = basesoc_jtag_uart_phy_rx_cdc_graycounter0_ce;
-assign basesoc_jtag_uart_phy_rx_cdc_rdport_adr = basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary[1:0];
-assign basesoc_jtag_uart_phy_rx_cdc_asyncfifo_dout = basesoc_jtag_uart_phy_rx_cdc_rdport_dat_r;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next = (basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary ^ basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary[2:1]);
+assign from10367_clk = jtag_clk;
+assign to10367_clk = sys_jtag_clk;
+assign basesoc_jtag_uart_phy_rx_cdc_cd_rst = (jtag_rst | sys_jtag_rst);
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_sink_valid = basesoc_jtag_uart_phy_rx_cdc_sink_sink_valid;
+assign basesoc_jtag_uart_phy_rx_cdc_sink_sink_ready = basesoc_jtag_uart_phy_rx_cdc_cdc_sink_ready;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_sink_first = basesoc_jtag_uart_phy_rx_cdc_sink_sink_first;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_sink_last = basesoc_jtag_uart_phy_rx_cdc_sink_sink_last;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_sink_payload_data = basesoc_jtag_uart_phy_rx_cdc_sink_sink_payload_data;
+assign basesoc_jtag_uart_phy_rx_cdc_source_source_valid = basesoc_jtag_uart_phy_rx_cdc_cdc_source_valid;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_source_ready = basesoc_jtag_uart_phy_rx_cdc_source_source_ready;
+assign basesoc_jtag_uart_phy_rx_cdc_source_source_first = basesoc_jtag_uart_phy_rx_cdc_cdc_source_first;
+assign basesoc_jtag_uart_phy_rx_cdc_source_source_last = basesoc_jtag_uart_phy_rx_cdc_cdc_source_last;
+assign basesoc_jtag_uart_phy_rx_cdc_source_source_payload_data = basesoc_jtag_uart_phy_rx_cdc_cdc_source_payload_data;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_din = {basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_last, basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_first, basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_payload_data};
+assign {basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_last, basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_first, basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_payload_data} = basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_dout;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_sink_ready = basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_writable;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_we = basesoc_jtag_uart_phy_rx_cdc_cdc_sink_valid;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_first = basesoc_jtag_uart_phy_rx_cdc_cdc_sink_first;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_last = basesoc_jtag_uart_phy_rx_cdc_cdc_sink_last;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_in_payload_data = basesoc_jtag_uart_phy_rx_cdc_cdc_sink_payload_data;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_source_valid = basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_readable;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_source_first = basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_first;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_source_last = basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_last;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_source_payload_data = basesoc_jtag_uart_phy_rx_cdc_cdc_fifo_out_payload_data;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_re = basesoc_jtag_uart_phy_rx_cdc_cdc_source_ready;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_ce = (basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_writable & basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_we);
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_ce = (basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_readable & basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_re);
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_writable = (((basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q[2] == basesoc_jtag_uart_phy_rx_cdc_cdc_consume_wdomain[2]) | (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q[1] == basesoc_jtag_uart_phy_rx_cdc_cdc_consume_wdomain[1])) | (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q[0] != basesoc_jtag_uart_phy_rx_cdc_cdc_consume_wdomain[0]));
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_readable = (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q != basesoc_jtag_uart_phy_rx_cdc_cdc_produce_rdomain);
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_adr = basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_binary[1:0];
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_dat_w = basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_din;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_we = basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_ce;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_rdport_adr = basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary[1:0];
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_asyncfifo_dout = basesoc_jtag_uart_phy_rx_cdc_cdc_rdport_dat_r;
 always @(*) begin
-    basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary <= 3'd0;
-    if (basesoc_jtag_uart_phy_rx_cdc_graycounter0_ce) begin
-        basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary <= (basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_binary + 1'd1);
+    basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary <= 3'd0;
+    if (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_ce) begin
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary <= (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_binary + 1'd1);
     end else begin
-        basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary <= basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_binary;
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_binary;
     end
 end
-assign basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next = (basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary ^ basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary[2:1]);
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next = (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary ^ basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary[2:1]);
 always @(*) begin
-    basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary <= 3'd0;
-    if (basesoc_jtag_uart_phy_rx_cdc_graycounter1_ce) begin
-        basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary <= (basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_binary + 1'd1);
+    basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary <= 3'd0;
+    if (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_ce) begin
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary <= (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_binary + 1'd1);
     end else begin
-        basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary <= basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_binary;
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_binary;
     end
 end
-assign basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next = (basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary ^ basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary[2:1]);
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next = (basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary ^ basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary[2:1]);
 always @(*) begin
     basesoc_jtag_uart_phy_count_jtagphy_next_value2 <= 3'd0;
     basesoc_jtag_uart_phy_count_jtagphy_next_value_ce2 <= 1'd0;
@@ -5339,14 +5643,14 @@ always @(*) begin
     basesoc_jtag_uart_phy_jtag_tdo <= 1'd0;
     basesoc_jtag_uart_phy_ready_jtagphy_next_value3 <= 1'd0;
     basesoc_jtag_uart_phy_ready_jtagphy_next_value_ce3 <= 1'd0;
-    basesoc_jtag_uart_phy_rx_cdc_sink_payload_data <= 8'd0;
-    basesoc_jtag_uart_phy_rx_cdc_sink_valid <= 1'd0;
-    basesoc_jtag_uart_phy_tx_cdc_source_ready <= 1'd0;
+    basesoc_jtag_uart_phy_rx_cdc_sink_sink_payload_data <= 8'd0;
+    basesoc_jtag_uart_phy_rx_cdc_sink_sink_valid <= 1'd0;
+    basesoc_jtag_uart_phy_tx_cdc_source_source_ready <= 1'd0;
     basesoc_jtag_uart_phy_valid_jtagphy_next_value0 <= 1'd0;
     basesoc_jtag_uart_phy_valid_jtagphy_next_value_ce0 <= 1'd0;
-    basesoc_jtagphy_resetinserter_next_state <= 2'd0;
-    basesoc_jtagphy_resetinserter_next_state <= basesoc_jtagphy_resetinserter_state;
-    case (basesoc_jtagphy_resetinserter_state)
+    jtagphy_resetinserter_next_state <= 2'd0;
+    jtagphy_resetinserter_next_state <= jtagphy_resetinserter_state;
+    case (jtagphy_resetinserter_state)
         1'd1: begin
             basesoc_jtag_uart_phy_jtag_tdo <= basesoc_jtag_uart_phy_data;
             if (basesoc_jtag_uart_phy_jtag_shift) begin
@@ -5355,37 +5659,36 @@ always @(*) begin
                 basesoc_jtag_uart_phy_data_jtagphy_next_value1 <= {basesoc_jtag_uart_phy_jtag_tdi, basesoc_jtag_uart_phy_data[7:1]};
                 basesoc_jtag_uart_phy_data_jtagphy_next_value_ce1 <= 1'd1;
                 if ((basesoc_jtag_uart_phy_count == 3'd7)) begin
-                    basesoc_jtagphy_resetinserter_next_state <= 2'd2;
+                    jtagphy_resetinserter_next_state <= 2'd2;
                 end
             end
         end
         2'd2: begin
             basesoc_jtag_uart_phy_jtag_tdo <= basesoc_jtag_uart_phy_valid;
             if (basesoc_jtag_uart_phy_jtag_shift) begin
-                basesoc_jtag_uart_phy_rx_cdc_sink_valid <= basesoc_jtag_uart_phy_jtag_tdi;
-                basesoc_jtag_uart_phy_rx_cdc_sink_payload_data <= basesoc_jtag_uart_phy_data;
-                basesoc_jtag_uart_phy_ready_jtagphy_next_value3 <= basesoc_jtag_uart_phy_rx_cdc_sink_ready;
+                basesoc_jtag_uart_phy_rx_cdc_sink_sink_valid <= basesoc_jtag_uart_phy_jtag_tdi;
+                basesoc_jtag_uart_phy_rx_cdc_sink_sink_payload_data <= basesoc_jtag_uart_phy_data;
+                basesoc_jtag_uart_phy_ready_jtagphy_next_value3 <= basesoc_jtag_uart_phy_rx_cdc_sink_sink_ready;
                 basesoc_jtag_uart_phy_ready_jtagphy_next_value_ce3 <= 1'd1;
-                basesoc_jtagphy_resetinserter_next_state <= 1'd0;
+                jtagphy_resetinserter_next_state <= 1'd0;
             end
         end
         default: begin
             basesoc_jtag_uart_phy_jtag_tdo <= basesoc_jtag_uart_phy_ready;
             if (basesoc_jtag_uart_phy_jtag_shift) begin
-                basesoc_jtag_uart_phy_tx_cdc_source_ready <= basesoc_jtag_uart_phy_jtag_tdi;
-                basesoc_jtag_uart_phy_valid_jtagphy_next_value0 <= basesoc_jtag_uart_phy_tx_cdc_source_valid;
+                basesoc_jtag_uart_phy_tx_cdc_source_source_ready <= basesoc_jtag_uart_phy_jtag_tdi;
+                basesoc_jtag_uart_phy_valid_jtagphy_next_value0 <= basesoc_jtag_uart_phy_tx_cdc_source_source_valid;
                 basesoc_jtag_uart_phy_valid_jtagphy_next_value_ce0 <= 1'd1;
-                basesoc_jtag_uart_phy_data_jtagphy_next_value1 <= basesoc_jtag_uart_phy_tx_cdc_source_payload_data;
+                basesoc_jtag_uart_phy_data_jtagphy_next_value1 <= basesoc_jtag_uart_phy_tx_cdc_source_source_payload_data;
                 basesoc_jtag_uart_phy_data_jtagphy_next_value_ce1 <= 1'd1;
                 basesoc_jtag_uart_phy_count_jtagphy_next_value2 <= 1'd0;
                 basesoc_jtag_uart_phy_count_jtagphy_next_value_ce2 <= 1'd1;
-                basesoc_jtagphy_resetinserter_next_state <= 1'd1;
+                jtagphy_resetinserter_next_state <= 1'd1;
             end
         end
     endcase
 end
 always @(*) begin
-    basesoc_rs232phyrx_next_state <= 1'd0;
     basesoc_rx_count_rs232phyrx_next_value0 <= 4'd0;
     basesoc_rx_count_rs232phyrx_next_value_ce0 <= 1'd0;
     basesoc_rx_data_rs232phyrx_next_value1 <= 8'd0;
@@ -5393,8 +5696,9 @@ always @(*) begin
     basesoc_rx_enable <= 1'd0;
     basesoc_rx_source_payload_data <= 8'd0;
     basesoc_rx_source_valid <= 1'd0;
-    basesoc_rs232phyrx_next_state <= basesoc_rs232phyrx_state;
-    case (basesoc_rs232phyrx_state)
+    rs232phyrx_next_state <= 1'd0;
+    rs232phyrx_next_state <= rs232phyrx_state;
+    case (rs232phyrx_state)
         1'd1: begin
             basesoc_rx_enable <= 1'd1;
             if (basesoc_rx_tick) begin
@@ -5405,7 +5709,7 @@ always @(*) begin
                 if ((basesoc_rx_count == 4'd9)) begin
                     basesoc_rx_source_valid <= (basesoc_rx_rx == 1'd1);
                     basesoc_rx_source_payload_data <= basesoc_rx_data;
-                    basesoc_rs232phyrx_next_state <= 1'd0;
+                    rs232phyrx_next_state <= 1'd0;
                 end
             end
         end
@@ -5413,19 +5717,18 @@ always @(*) begin
             basesoc_rx_count_rs232phyrx_next_value0 <= 1'd0;
             basesoc_rx_count_rs232phyrx_next_value_ce0 <= 1'd1;
             if (((basesoc_rx_rx == 1'd0) & (basesoc_rx_rx_d == 1'd1))) begin
-                basesoc_rs232phyrx_next_state <= 1'd1;
+                rs232phyrx_next_state <= 1'd1;
             end
         end
     endcase
 end
 always @(*) begin
-    basesoc_jtag_uart_phy_sink_sink_first <= 1'd0;
-    basesoc_jtag_uart_phy_sink_sink_last <= 1'd0;
-    basesoc_jtag_uart_phy_sink_sink_payload_data <= 8'd0;
-    basesoc_jtag_uart_phy_sink_sink_ready <= 1'd0;
-    basesoc_jtag_uart_phy_sink_sink_valid <= 1'd0;
-    basesoc_jtag_uart_phy_source_source_ready <= 1'd0;
-    basesoc_rs232phytx_next_state <= 1'd0;
+    basesoc_jtag_uart_phy_sink_first <= 1'd0;
+    basesoc_jtag_uart_phy_sink_last <= 1'd0;
+    basesoc_jtag_uart_phy_sink_payload_data <= 8'd0;
+    basesoc_jtag_uart_phy_sink_ready <= 1'd0;
+    basesoc_jtag_uart_phy_sink_valid <= 1'd0;
+    basesoc_jtag_uart_phy_source_ready <= 1'd0;
     basesoc_rx_source_ready <= 1'd0;
     basesoc_serial_tx_rs232phytx_next_value1 <= 1'd0;
     basesoc_serial_tx_rs232phytx_next_value_ce1 <= 1'd0;
@@ -5444,9 +5747,10 @@ always @(*) begin
     basesoc_uart_phy_source_last <= 1'd0;
     basesoc_uart_phy_source_payload_data <= 8'd0;
     basesoc_uart_phy_source_valid <= 1'd0;
-    basesoc_jtag_uart_phy_sink_sink_ready <= basesoc_jtag_uart_phy_tx_cdc_sink_ready;
-    basesoc_rs232phytx_next_state <= basesoc_rs232phytx_state;
-    case (basesoc_rs232phytx_state)
+    rs232phytx_next_state <= 1'd0;
+    basesoc_jtag_uart_phy_sink_ready <= basesoc_jtag_uart_phy_tx_cdc_sink_sink_ready;
+    rs232phytx_next_state <= rs232phytx_state;
+    case (rs232phytx_state)
         1'd1: begin
             basesoc_tx_enable <= 1'd1;
             if (basesoc_tx_tick) begin
@@ -5458,7 +5762,7 @@ always @(*) begin
                 basesoc_tx_data_rs232phytx_next_value_ce2 <= 1'd1;
                 if ((basesoc_tx_count == 4'd9)) begin
                     basesoc_tx_sink_ready <= 1'd1;
-                    basesoc_rs232phytx_next_state <= 1'd0;
+                    rs232phytx_next_state <= 1'd0;
                 end
             end
         end
@@ -5472,22 +5776,22 @@ always @(*) begin
                 basesoc_serial_tx_rs232phytx_next_value_ce1 <= 1'd1;
                 basesoc_tx_data_rs232phytx_next_value2 <= basesoc_tx_sink_payload_data;
                 basesoc_tx_data_rs232phytx_next_value_ce2 <= 1'd1;
-                basesoc_rs232phytx_next_state <= 1'd1;
+                rs232phytx_next_state <= 1'd1;
             end
         end
     endcase
     case (basesoc_uart_phy_sel)
         1'd0: begin
-            basesoc_jtag_uart_phy_sink_sink_valid <= basesoc_uart_phy_sink_valid;
-            basesoc_uart_phy_sink_ready <= basesoc_jtag_uart_phy_sink_sink_ready;
-            basesoc_jtag_uart_phy_sink_sink_first <= basesoc_uart_phy_sink_first;
-            basesoc_jtag_uart_phy_sink_sink_last <= basesoc_uart_phy_sink_last;
-            basesoc_jtag_uart_phy_sink_sink_payload_data <= basesoc_uart_phy_sink_payload_data;
-            basesoc_uart_phy_source_valid <= basesoc_jtag_uart_phy_source_source_valid;
-            basesoc_jtag_uart_phy_source_source_ready <= basesoc_uart_phy_source_ready;
-            basesoc_uart_phy_source_first <= basesoc_jtag_uart_phy_source_source_first;
-            basesoc_uart_phy_source_last <= basesoc_jtag_uart_phy_source_source_last;
-            basesoc_uart_phy_source_payload_data <= basesoc_jtag_uart_phy_source_source_payload_data;
+            basesoc_jtag_uart_phy_sink_valid <= basesoc_uart_phy_sink_valid;
+            basesoc_uart_phy_sink_ready <= basesoc_jtag_uart_phy_sink_ready;
+            basesoc_jtag_uart_phy_sink_first <= basesoc_uart_phy_sink_first;
+            basesoc_jtag_uart_phy_sink_last <= basesoc_uart_phy_sink_last;
+            basesoc_jtag_uart_phy_sink_payload_data <= basesoc_uart_phy_sink_payload_data;
+            basesoc_uart_phy_source_valid <= basesoc_jtag_uart_phy_source_valid;
+            basesoc_jtag_uart_phy_source_ready <= basesoc_uart_phy_source_ready;
+            basesoc_uart_phy_source_first <= basesoc_jtag_uart_phy_source_first;
+            basesoc_uart_phy_source_last <= basesoc_jtag_uart_phy_source_last;
+            basesoc_uart_phy_source_payload_data <= basesoc_jtag_uart_phy_source_payload_data;
             basesoc_tx_sink_ready <= 1'd1;
         end
         1'd1: begin
@@ -5501,7 +5805,7 @@ always @(*) begin
             basesoc_uart_phy_source_first <= basesoc_rx_source_first;
             basesoc_uart_phy_source_last <= basesoc_rx_source_last;
             basesoc_uart_phy_source_payload_data <= basesoc_rx_source_payload_data;
-            basesoc_jtag_uart_phy_sink_sink_ready <= 1'd1;
+            basesoc_jtag_uart_phy_sink_ready <= 1'd1;
         end
     endcase
 end
@@ -5615,38 +5919,38 @@ assign basesoc_uart_rx_fifo_rdport_re = basesoc_uart_rx_fifo_do_read;
 assign basesoc_uart_rx_fifo_syncfifo_writable = (basesoc_uart_rx_fifo_level0 != 5'd16);
 assign basesoc_uart_rx_fifo_syncfifo_readable = (basesoc_uart_rx_fifo_level0 != 1'd0);
 always @(*) begin
-    basesoc_adr_wishbone2csr_next_value1 <= 14'd0;
-    basesoc_adr_wishbone2csr_next_value_ce1 <= 1'd0;
-    basesoc_dat_w_wishbone2csr_next_value0 <= 32'd0;
-    basesoc_dat_w_wishbone2csr_next_value_ce0 <= 1'd0;
-    basesoc_we_wishbone2csr_next_value2 <= 1'd0;
-    basesoc_we_wishbone2csr_next_value_ce2 <= 1'd0;
-    basesoc_wishbone2csr_next_state <= 2'd0;
-    basesoc_wishbone_ack <= 1'd0;
-    basesoc_wishbone_dat_r <= 32'd0;
-    basesoc_wishbone2csr_next_state <= basesoc_wishbone2csr_state;
-    case (basesoc_wishbone2csr_state)
+    interface0_ack <= 1'd0;
+    interface0_dat_r <= 32'd0;
+    interface1_adr_wishbone2csr_next_value1 <= 14'd0;
+    interface1_adr_wishbone2csr_next_value_ce1 <= 1'd0;
+    interface1_dat_w_wishbone2csr_next_value0 <= 32'd0;
+    interface1_dat_w_wishbone2csr_next_value_ce0 <= 1'd0;
+    interface1_we_wishbone2csr_next_value2 <= 1'd0;
+    interface1_we_wishbone2csr_next_value_ce2 <= 1'd0;
+    wishbone2csr_next_state <= 2'd0;
+    wishbone2csr_next_state <= wishbone2csr_state;
+    case (wishbone2csr_state)
         1'd1: begin
-            basesoc_adr_wishbone2csr_next_value1 <= 1'd0;
-            basesoc_adr_wishbone2csr_next_value_ce1 <= 1'd1;
-            basesoc_we_wishbone2csr_next_value2 <= 1'd0;
-            basesoc_we_wishbone2csr_next_value_ce2 <= 1'd1;
-            basesoc_wishbone2csr_next_state <= 2'd2;
+            interface1_adr_wishbone2csr_next_value1 <= 1'd0;
+            interface1_adr_wishbone2csr_next_value_ce1 <= 1'd1;
+            interface1_we_wishbone2csr_next_value2 <= 1'd0;
+            interface1_we_wishbone2csr_next_value_ce2 <= 1'd1;
+            wishbone2csr_next_state <= 2'd2;
         end
         2'd2: begin
-            basesoc_wishbone_ack <= 1'd1;
-            basesoc_wishbone_dat_r <= basesoc_dat_r;
-            basesoc_wishbone2csr_next_state <= 1'd0;
+            interface0_ack <= 1'd1;
+            interface0_dat_r <= interface1_dat_r;
+            wishbone2csr_next_state <= 1'd0;
         end
         default: begin
-            basesoc_dat_w_wishbone2csr_next_value0 <= basesoc_wishbone_dat_w;
-            basesoc_dat_w_wishbone2csr_next_value_ce0 <= 1'd1;
-            if ((basesoc_wishbone_cyc & basesoc_wishbone_stb)) begin
-                basesoc_adr_wishbone2csr_next_value1 <= basesoc_wishbone_adr[29:0];
-                basesoc_adr_wishbone2csr_next_value_ce1 <= 1'd1;
-                basesoc_we_wishbone2csr_next_value2 <= (basesoc_wishbone_we & (basesoc_wishbone_sel != 1'd0));
-                basesoc_we_wishbone2csr_next_value_ce2 <= 1'd1;
-                basesoc_wishbone2csr_next_state <= 1'd1;
+            interface1_dat_w_wishbone2csr_next_value0 <= interface0_dat_w;
+            interface1_dat_w_wishbone2csr_next_value_ce0 <= 1'd1;
+            if ((interface0_cyc & interface0_stb)) begin
+                interface1_adr_wishbone2csr_next_value1 <= interface0_adr[29:0];
+                interface1_adr_wishbone2csr_next_value_ce1 <= 1'd1;
+                interface1_we_wishbone2csr_next_value2 <= (interface0_we & (interface0_sel != 1'd0));
+                interface1_we_wishbone2csr_next_value_ce2 <= 1'd1;
+                wishbone2csr_next_state <= 1'd1;
             end
         end
     endcase
@@ -6912,10 +7216,10 @@ assign csr_bankarray_csrbank12_vres0_w = basesoc_vtg_vres_storage[11:0];
 assign csr_bankarray_csrbank12_vsync_start0_w = basesoc_vtg_vsync_start_storage[11:0];
 assign csr_bankarray_csrbank12_vsync_end0_w = basesoc_vtg_vsync_end_storage[11:0];
 assign csr_bankarray_csrbank12_vscan0_w = basesoc_vtg_vscan_storage[11:0];
-assign csr_interconnect_adr = basesoc_adr;
-assign csr_interconnect_we = basesoc_we;
-assign csr_interconnect_dat_w = basesoc_dat_w;
-assign basesoc_dat_r = csr_interconnect_dat_r;
+assign csr_interconnect_adr = interface1_adr;
+assign csr_interconnect_we = interface1_we;
+assign csr_interconnect_dat_w = interface1_dat_w;
+assign interface1_dat_r = csr_interconnect_dat_r;
 assign csr_bankarray_interface0_bank_bus_adr = csr_interconnect_adr;
 assign csr_bankarray_interface1_bank_bus_adr = csr_interconnect_adr;
 assign csr_bankarray_interface2_bank_bus_adr = csr_interconnect_adr;
@@ -7355,7 +7659,7 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed20 <= 22'd0;
-    case (basesoc_roundrobin0_grant)
+    case (roundrobin0_grant)
         1'd0: begin
             rhs_array_muxed20 <= {basesoc_litedramnativeport0_cmd_payload_addr[23:11], basesoc_litedramnativeport0_cmd_payload_addr[8:0]};
         end
@@ -7372,7 +7676,7 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed21 <= 1'd0;
-    case (basesoc_roundrobin0_grant)
+    case (roundrobin0_grant)
         1'd0: begin
             rhs_array_muxed21 <= basesoc_litedramnativeport0_cmd_payload_we;
         end
@@ -7389,24 +7693,24 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed22 <= 1'd0;
-    case (basesoc_roundrobin0_grant)
+    case (roundrobin0_grant)
         1'd0: begin
-            rhs_array_muxed22 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked0 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
+            rhs_array_muxed22 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd0) & (~(((locked0 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
         end
         1'd1: begin
-            rhs_array_muxed22 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked1 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
+            rhs_array_muxed22 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd0) & (~(((locked1 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
         end
         2'd2: begin
-            rhs_array_muxed22 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked2 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
+            rhs_array_muxed22 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd0) & (~(((locked2 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
         end
         default: begin
-            rhs_array_muxed22 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd0) & (~(((basesoc_locked3 | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
+            rhs_array_muxed22 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd0) & (~(((locked3 | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
         end
     endcase
 end
 always @(*) begin
     rhs_array_muxed23 <= 22'd0;
-    case (basesoc_roundrobin1_grant)
+    case (roundrobin1_grant)
         1'd0: begin
             rhs_array_muxed23 <= {basesoc_litedramnativeport0_cmd_payload_addr[23:11], basesoc_litedramnativeport0_cmd_payload_addr[8:0]};
         end
@@ -7423,7 +7727,7 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed24 <= 1'd0;
-    case (basesoc_roundrobin1_grant)
+    case (roundrobin1_grant)
         1'd0: begin
             rhs_array_muxed24 <= basesoc_litedramnativeport0_cmd_payload_we;
         end
@@ -7440,24 +7744,24 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed25 <= 1'd0;
-    case (basesoc_roundrobin1_grant)
+    case (roundrobin1_grant)
         1'd0: begin
-            rhs_array_muxed25 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked4 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
+            rhs_array_muxed25 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 1'd1) & (~(((locked4 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
         end
         1'd1: begin
-            rhs_array_muxed25 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked5 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
+            rhs_array_muxed25 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 1'd1) & (~(((locked5 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
         end
         2'd2: begin
-            rhs_array_muxed25 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked6 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
+            rhs_array_muxed25 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 1'd1) & (~(((locked6 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
         end
         default: begin
-            rhs_array_muxed25 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd1) & (~(((basesoc_locked7 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
+            rhs_array_muxed25 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 1'd1) & (~(((locked7 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
         end
     endcase
 end
 always @(*) begin
     rhs_array_muxed26 <= 22'd0;
-    case (basesoc_roundrobin2_grant)
+    case (roundrobin2_grant)
         1'd0: begin
             rhs_array_muxed26 <= {basesoc_litedramnativeport0_cmd_payload_addr[23:11], basesoc_litedramnativeport0_cmd_payload_addr[8:0]};
         end
@@ -7474,7 +7778,7 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed27 <= 1'd0;
-    case (basesoc_roundrobin2_grant)
+    case (roundrobin2_grant)
         1'd0: begin
             rhs_array_muxed27 <= basesoc_litedramnativeport0_cmd_payload_we;
         end
@@ -7491,24 +7795,24 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed28 <= 1'd0;
-    case (basesoc_roundrobin2_grant)
+    case (roundrobin2_grant)
         1'd0: begin
-            rhs_array_muxed28 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked8 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
+            rhs_array_muxed28 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd2) & (~(((locked8 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
         end
         1'd1: begin
-            rhs_array_muxed28 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked9 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
+            rhs_array_muxed28 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd2) & (~(((locked9 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
         end
         2'd2: begin
-            rhs_array_muxed28 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked10 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
+            rhs_array_muxed28 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd2) & (~(((locked10 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
         end
         default: begin
-            rhs_array_muxed28 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd2) & (~(((basesoc_locked11 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (basesoc_roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
+            rhs_array_muxed28 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd2) & (~(((locked11 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank3_lock & (roundrobin3_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
         end
     endcase
 end
 always @(*) begin
     rhs_array_muxed29 <= 22'd0;
-    case (basesoc_roundrobin3_grant)
+    case (roundrobin3_grant)
         1'd0: begin
             rhs_array_muxed29 <= {basesoc_litedramnativeport0_cmd_payload_addr[23:11], basesoc_litedramnativeport0_cmd_payload_addr[8:0]};
         end
@@ -7525,7 +7829,7 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed30 <= 1'd0;
-    case (basesoc_roundrobin3_grant)
+    case (roundrobin3_grant)
         1'd0: begin
             rhs_array_muxed30 <= basesoc_litedramnativeport0_cmd_payload_we;
         end
@@ -7542,18 +7846,18 @@ always @(*) begin
 end
 always @(*) begin
     rhs_array_muxed31 <= 1'd0;
-    case (basesoc_roundrobin3_grant)
+    case (roundrobin3_grant)
         1'd0: begin
-            rhs_array_muxed31 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked12 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
+            rhs_array_muxed31 <= (((basesoc_litedramnativeport0_cmd_payload_addr[10:9] == 2'd3) & (~(((locked12 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd0))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd0))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd0))))) & basesoc_litedramnativeport0_cmd_valid);
         end
         1'd1: begin
-            rhs_array_muxed31 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked13 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
+            rhs_array_muxed31 <= (((basesoc_litedramnativeport1_cmd_payload_addr[10:9] == 2'd3) & (~(((locked13 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 1'd1))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 1'd1))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 1'd1))))) & basesoc_litedramnativeport1_cmd_valid);
         end
         2'd2: begin
-            rhs_array_muxed31 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked14 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
+            rhs_array_muxed31 <= (((basesoc_litedramnativeport2_cmd_payload_addr[10:9] == 2'd3) & (~(((locked14 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd2))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd2))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd2))))) & basesoc_litedramnativeport2_cmd_valid);
         end
         default: begin
-            rhs_array_muxed31 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd3) & (~(((basesoc_locked15 | (basesoc_sdram_interface_bank0_lock & (basesoc_roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (basesoc_roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (basesoc_roundrobin2_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
+            rhs_array_muxed31 <= (((basesoc_litedramcrossbar_cmd_payload_addr[10:9] == 2'd3) & (~(((locked15 | (basesoc_sdram_interface_bank0_lock & (roundrobin0_grant == 2'd3))) | (basesoc_sdram_interface_bank1_lock & (roundrobin1_grant == 2'd3))) | (basesoc_sdram_interface_bank2_lock & (roundrobin2_grant == 2'd3))))) & basesoc_litedramcrossbar_cmd_valid);
         end
     endcase
 end
@@ -7807,10 +8111,10 @@ assign basesoc_vtg_vscan = multiregimpl8_regs1;
 assign basesoc_videoframebuffer_cdc_cdc_produce_rdomain = multiregimpl9_regs1;
 assign basesoc_videoframebuffer_cdc_cdc_consume_wdomain = multiregimpl10_regs1;
 assign basesoc_videoframebuffer_fsm_reset = multiregimpl11_regs1;
-assign basesoc_jtag_uart_phy_tx_cdc_produce_rdomain = multiregimpl12_regs1;
-assign basesoc_jtag_uart_phy_tx_cdc_consume_wdomain = multiregimpl13_regs1;
-assign basesoc_jtag_uart_phy_rx_cdc_produce_rdomain = multiregimpl14_regs1;
-assign basesoc_jtag_uart_phy_rx_cdc_consume_wdomain = multiregimpl15_regs1;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_produce_rdomain = multiregimpl12_regs1;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_consume_wdomain = multiregimpl13_regs1;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_produce_rdomain = multiregimpl14_regs1;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_consume_wdomain = multiregimpl15_regs1;
 assign basesoc_rx_rx = multiregimpl16_regs1;
 
 
@@ -7818,13 +8122,31 @@ assign basesoc_rx_rx = multiregimpl16_regs1;
 // Synchronous Logic
 //------------------------------------------------------------------------------
 
+always @(posedge from10216_clk) begin
+    basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_binary <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next_binary;
+    basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_next;
+    if (from10216_rst) begin
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q <= 3'd0;
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q_binary <= 3'd0;
+    end
+    multiregimpl13_regs0 <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q;
+    multiregimpl13_regs1 <= multiregimpl13_regs0;
+end
+
+always @(posedge from10367_clk) begin
+    basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_binary <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next_binary;
+    basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_next;
+    if (from10367_rst) begin
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q <= 3'd0;
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q_binary <= 3'd0;
+    end
+    multiregimpl15_regs0 <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q;
+    multiregimpl15_regs1 <= multiregimpl15_regs0;
+end
+
 always @(posedge jtag_clk) begin
-    basesoc_jtagphy_alterajtag_state <= basesoc_jtagphy_alterajtag_next_state;
-    basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_binary <= basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next_binary;
-    basesoc_jtag_uart_phy_tx_cdc_graycounter1_q <= basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_next;
-    basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_binary <= basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next_binary;
-    basesoc_jtag_uart_phy_rx_cdc_graycounter0_q <= basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_next;
-    basesoc_jtagphy_resetinserter_state <= basesoc_jtagphy_resetinserter_next_state;
+    jtagphy_alterajtag_state <= jtagphy_alterajtag_next_state;
+    jtagphy_resetinserter_state <= jtagphy_resetinserter_next_state;
     if (basesoc_jtag_uart_phy_valid_jtagphy_next_value_ce0) begin
         basesoc_jtag_uart_phy_valid <= basesoc_jtag_uart_phy_valid_jtagphy_next_value0;
     end
@@ -7842,24 +8164,16 @@ always @(posedge jtag_clk) begin
         basesoc_jtag_uart_phy_ready <= 1'd0;
         basesoc_jtag_uart_phy_data <= 8'd0;
         basesoc_jtag_uart_phy_count <= 3'd0;
-        basesoc_jtagphy_resetinserter_state <= 2'd0;
+        jtagphy_resetinserter_state <= 2'd0;
     end
     if (jtag_rst) begin
-        basesoc_jtag_uart_phy_tx_cdc_graycounter1_q <= 3'd0;
-        basesoc_jtag_uart_phy_tx_cdc_graycounter1_q_binary <= 3'd0;
-        basesoc_jtag_uart_phy_rx_cdc_graycounter0_q <= 3'd0;
-        basesoc_jtag_uart_phy_rx_cdc_graycounter0_q_binary <= 3'd0;
         basesoc_jtag_uart_phy_valid <= 1'd0;
         basesoc_jtag_uart_phy_ready <= 1'd0;
         basesoc_jtag_uart_phy_data <= 8'd0;
         basesoc_jtag_uart_phy_count <= 3'd0;
-        basesoc_jtagphy_alterajtag_state <= 4'd0;
-        basesoc_jtagphy_resetinserter_state <= 2'd0;
+        jtagphy_alterajtag_state <= 4'd0;
+        jtagphy_resetinserter_state <= 2'd0;
     end
-    multiregimpl12_regs0 <= basesoc_jtag_uart_phy_tx_cdc_graycounter0_q;
-    multiregimpl12_regs1 <= multiregimpl12_regs0;
-    multiregimpl15_regs0 <= basesoc_jtag_uart_phy_rx_cdc_graycounter1_q;
-    multiregimpl15_regs1 <= multiregimpl15_regs0;
 end
 
 always @(posedge jtag_inv_clk) begin
@@ -7874,6 +8188,24 @@ always @(posedge jtag_inv_clk) begin
 end
 
 always @(posedge sys_clk) begin
+    if ((((ROM_bus_stb & ROM_bus_cyc) & ROM_bus_ack) | converter0_skip)) begin
+        converter0_count <= (converter0_count + 1'd1);
+    end
+    if ((interface0_adapted_interface_ack | (~interface0_adapted_interface_cyc))) begin
+        converter0_count <= 1'd0;
+    end
+    if ((ROM_bus_ack | converter0_skip)) begin
+        converter0_dat_r <= interface0_adapted_interface_dat_r;
+    end
+    if ((((RAM_bus_stb & RAM_bus_cyc) & RAM_bus_ack) | converter1_skip)) begin
+        converter1_count <= (converter1_count + 1'd1);
+    end
+    if ((interface1_adapted_interface_ack | (~interface1_adapted_interface_cyc))) begin
+        converter1_count <= 1'd0;
+    end
+    if ((RAM_bus_ack | converter1_skip)) begin
+        converter1_dat_r <= interface1_adapted_interface_dat_r;
+    end
     case (grant)
         1'd0: begin
             if ((~request[0])) begin
@@ -8002,7 +8334,7 @@ always @(posedge sys_clk) begin
             end
         end
     end
-    basesoc_refresher_state <= basesoc_refresher_next_state;
+    refresher_state <= refresher_next_state;
     if (basesoc_sdram_bankmachine0_row_close) begin
         basesoc_sdram_bankmachine0_row_opened <= 1'd0;
     end else begin
@@ -8078,7 +8410,7 @@ always @(posedge sys_clk) begin
             end
         end
     end
-    basesoc_bankmachine0_state <= basesoc_bankmachine0_next_state;
+    bankmachine0_state <= bankmachine0_next_state;
     if (basesoc_sdram_bankmachine1_row_close) begin
         basesoc_sdram_bankmachine1_row_opened <= 1'd0;
     end else begin
@@ -8154,7 +8486,7 @@ always @(posedge sys_clk) begin
             end
         end
     end
-    basesoc_bankmachine1_state <= basesoc_bankmachine1_next_state;
+    bankmachine1_state <= bankmachine1_next_state;
     if (basesoc_sdram_bankmachine2_row_close) begin
         basesoc_sdram_bankmachine2_row_opened <= 1'd0;
     end else begin
@@ -8230,7 +8562,7 @@ always @(posedge sys_clk) begin
             end
         end
     end
-    basesoc_bankmachine2_state <= basesoc_bankmachine2_next_state;
+    bankmachine2_state <= bankmachine2_next_state;
     if (basesoc_sdram_bankmachine3_row_close) begin
         basesoc_sdram_bankmachine3_row_opened <= 1'd0;
     end else begin
@@ -8306,7 +8638,7 @@ always @(posedge sys_clk) begin
             end
         end
     end
-    basesoc_bankmachine3_state <= basesoc_bankmachine3_next_state;
+    bankmachine3_state <= bankmachine3_next_state;
     if ((~basesoc_sdram_en0)) begin
         basesoc_sdram_time0 <= 5'd31;
     end else begin
@@ -8494,252 +8826,252 @@ always @(posedge sys_clk) begin
             end
         end
     end
-    basesoc_multiplexer_state <= basesoc_multiplexer_next_state;
-    basesoc_new_master_wdata_ready0 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 1'd0) & basesoc_sdram_interface_bank0_wdata_ready)) | ((basesoc_roundrobin1_grant == 1'd0) & basesoc_sdram_interface_bank1_wdata_ready)) | ((basesoc_roundrobin2_grant == 1'd0) & basesoc_sdram_interface_bank2_wdata_ready)) | ((basesoc_roundrobin3_grant == 1'd0) & basesoc_sdram_interface_bank3_wdata_ready));
-    basesoc_new_master_wdata_ready1 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 1'd1) & basesoc_sdram_interface_bank0_wdata_ready)) | ((basesoc_roundrobin1_grant == 1'd1) & basesoc_sdram_interface_bank1_wdata_ready)) | ((basesoc_roundrobin2_grant == 1'd1) & basesoc_sdram_interface_bank2_wdata_ready)) | ((basesoc_roundrobin3_grant == 1'd1) & basesoc_sdram_interface_bank3_wdata_ready));
-    basesoc_new_master_wdata_ready2 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 2'd2) & basesoc_sdram_interface_bank0_wdata_ready)) | ((basesoc_roundrobin1_grant == 2'd2) & basesoc_sdram_interface_bank1_wdata_ready)) | ((basesoc_roundrobin2_grant == 2'd2) & basesoc_sdram_interface_bank2_wdata_ready)) | ((basesoc_roundrobin3_grant == 2'd2) & basesoc_sdram_interface_bank3_wdata_ready));
-    basesoc_new_master_wdata_ready3 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 2'd3) & basesoc_sdram_interface_bank0_wdata_ready)) | ((basesoc_roundrobin1_grant == 2'd3) & basesoc_sdram_interface_bank1_wdata_ready)) | ((basesoc_roundrobin2_grant == 2'd3) & basesoc_sdram_interface_bank2_wdata_ready)) | ((basesoc_roundrobin3_grant == 2'd3) & basesoc_sdram_interface_bank3_wdata_ready));
-    basesoc_new_master_rdata_valid0 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 1'd0) & basesoc_sdram_interface_bank0_rdata_valid)) | ((basesoc_roundrobin1_grant == 1'd0) & basesoc_sdram_interface_bank1_rdata_valid)) | ((basesoc_roundrobin2_grant == 1'd0) & basesoc_sdram_interface_bank2_rdata_valid)) | ((basesoc_roundrobin3_grant == 1'd0) & basesoc_sdram_interface_bank3_rdata_valid));
-    basesoc_new_master_rdata_valid1 <= basesoc_new_master_rdata_valid0;
-    basesoc_new_master_rdata_valid2 <= basesoc_new_master_rdata_valid1;
-    basesoc_new_master_rdata_valid3 <= basesoc_new_master_rdata_valid2;
-    basesoc_new_master_rdata_valid4 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 1'd1) & basesoc_sdram_interface_bank0_rdata_valid)) | ((basesoc_roundrobin1_grant == 1'd1) & basesoc_sdram_interface_bank1_rdata_valid)) | ((basesoc_roundrobin2_grant == 1'd1) & basesoc_sdram_interface_bank2_rdata_valid)) | ((basesoc_roundrobin3_grant == 1'd1) & basesoc_sdram_interface_bank3_rdata_valid));
-    basesoc_new_master_rdata_valid5 <= basesoc_new_master_rdata_valid4;
-    basesoc_new_master_rdata_valid6 <= basesoc_new_master_rdata_valid5;
-    basesoc_new_master_rdata_valid7 <= basesoc_new_master_rdata_valid6;
-    basesoc_new_master_rdata_valid8 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 2'd2) & basesoc_sdram_interface_bank0_rdata_valid)) | ((basesoc_roundrobin1_grant == 2'd2) & basesoc_sdram_interface_bank1_rdata_valid)) | ((basesoc_roundrobin2_grant == 2'd2) & basesoc_sdram_interface_bank2_rdata_valid)) | ((basesoc_roundrobin3_grant == 2'd2) & basesoc_sdram_interface_bank3_rdata_valid));
-    basesoc_new_master_rdata_valid9 <= basesoc_new_master_rdata_valid8;
-    basesoc_new_master_rdata_valid10 <= basesoc_new_master_rdata_valid9;
-    basesoc_new_master_rdata_valid11 <= basesoc_new_master_rdata_valid10;
-    basesoc_new_master_rdata_valid12 <= ((((1'd0 | ((basesoc_roundrobin0_grant == 2'd3) & basesoc_sdram_interface_bank0_rdata_valid)) | ((basesoc_roundrobin1_grant == 2'd3) & basesoc_sdram_interface_bank1_rdata_valid)) | ((basesoc_roundrobin2_grant == 2'd3) & basesoc_sdram_interface_bank2_rdata_valid)) | ((basesoc_roundrobin3_grant == 2'd3) & basesoc_sdram_interface_bank3_rdata_valid));
-    basesoc_new_master_rdata_valid13 <= basesoc_new_master_rdata_valid12;
-    basesoc_new_master_rdata_valid14 <= basesoc_new_master_rdata_valid13;
-    basesoc_new_master_rdata_valid15 <= basesoc_new_master_rdata_valid14;
-    if (basesoc_roundrobin0_ce) begin
-        case (basesoc_roundrobin0_grant)
+    multiplexer_state <= multiplexer_next_state;
+    new_master_wdata_ready0 <= ((((1'd0 | ((roundrobin0_grant == 1'd0) & basesoc_sdram_interface_bank0_wdata_ready)) | ((roundrobin1_grant == 1'd0) & basesoc_sdram_interface_bank1_wdata_ready)) | ((roundrobin2_grant == 1'd0) & basesoc_sdram_interface_bank2_wdata_ready)) | ((roundrobin3_grant == 1'd0) & basesoc_sdram_interface_bank3_wdata_ready));
+    new_master_wdata_ready1 <= ((((1'd0 | ((roundrobin0_grant == 1'd1) & basesoc_sdram_interface_bank0_wdata_ready)) | ((roundrobin1_grant == 1'd1) & basesoc_sdram_interface_bank1_wdata_ready)) | ((roundrobin2_grant == 1'd1) & basesoc_sdram_interface_bank2_wdata_ready)) | ((roundrobin3_grant == 1'd1) & basesoc_sdram_interface_bank3_wdata_ready));
+    new_master_wdata_ready2 <= ((((1'd0 | ((roundrobin0_grant == 2'd2) & basesoc_sdram_interface_bank0_wdata_ready)) | ((roundrobin1_grant == 2'd2) & basesoc_sdram_interface_bank1_wdata_ready)) | ((roundrobin2_grant == 2'd2) & basesoc_sdram_interface_bank2_wdata_ready)) | ((roundrobin3_grant == 2'd2) & basesoc_sdram_interface_bank3_wdata_ready));
+    new_master_wdata_ready3 <= ((((1'd0 | ((roundrobin0_grant == 2'd3) & basesoc_sdram_interface_bank0_wdata_ready)) | ((roundrobin1_grant == 2'd3) & basesoc_sdram_interface_bank1_wdata_ready)) | ((roundrobin2_grant == 2'd3) & basesoc_sdram_interface_bank2_wdata_ready)) | ((roundrobin3_grant == 2'd3) & basesoc_sdram_interface_bank3_wdata_ready));
+    new_master_rdata_valid0 <= ((((1'd0 | ((roundrobin0_grant == 1'd0) & basesoc_sdram_interface_bank0_rdata_valid)) | ((roundrobin1_grant == 1'd0) & basesoc_sdram_interface_bank1_rdata_valid)) | ((roundrobin2_grant == 1'd0) & basesoc_sdram_interface_bank2_rdata_valid)) | ((roundrobin3_grant == 1'd0) & basesoc_sdram_interface_bank3_rdata_valid));
+    new_master_rdata_valid1 <= new_master_rdata_valid0;
+    new_master_rdata_valid2 <= new_master_rdata_valid1;
+    new_master_rdata_valid3 <= new_master_rdata_valid2;
+    new_master_rdata_valid4 <= ((((1'd0 | ((roundrobin0_grant == 1'd1) & basesoc_sdram_interface_bank0_rdata_valid)) | ((roundrobin1_grant == 1'd1) & basesoc_sdram_interface_bank1_rdata_valid)) | ((roundrobin2_grant == 1'd1) & basesoc_sdram_interface_bank2_rdata_valid)) | ((roundrobin3_grant == 1'd1) & basesoc_sdram_interface_bank3_rdata_valid));
+    new_master_rdata_valid5 <= new_master_rdata_valid4;
+    new_master_rdata_valid6 <= new_master_rdata_valid5;
+    new_master_rdata_valid7 <= new_master_rdata_valid6;
+    new_master_rdata_valid8 <= ((((1'd0 | ((roundrobin0_grant == 2'd2) & basesoc_sdram_interface_bank0_rdata_valid)) | ((roundrobin1_grant == 2'd2) & basesoc_sdram_interface_bank1_rdata_valid)) | ((roundrobin2_grant == 2'd2) & basesoc_sdram_interface_bank2_rdata_valid)) | ((roundrobin3_grant == 2'd2) & basesoc_sdram_interface_bank3_rdata_valid));
+    new_master_rdata_valid9 <= new_master_rdata_valid8;
+    new_master_rdata_valid10 <= new_master_rdata_valid9;
+    new_master_rdata_valid11 <= new_master_rdata_valid10;
+    new_master_rdata_valid12 <= ((((1'd0 | ((roundrobin0_grant == 2'd3) & basesoc_sdram_interface_bank0_rdata_valid)) | ((roundrobin1_grant == 2'd3) & basesoc_sdram_interface_bank1_rdata_valid)) | ((roundrobin2_grant == 2'd3) & basesoc_sdram_interface_bank2_rdata_valid)) | ((roundrobin3_grant == 2'd3) & basesoc_sdram_interface_bank3_rdata_valid));
+    new_master_rdata_valid13 <= new_master_rdata_valid12;
+    new_master_rdata_valid14 <= new_master_rdata_valid13;
+    new_master_rdata_valid15 <= new_master_rdata_valid14;
+    if (roundrobin0_ce) begin
+        case (roundrobin0_grant)
             1'd0: begin
-                if (basesoc_roundrobin0_request[1]) begin
-                    basesoc_roundrobin0_grant <= 1'd1;
+                if (roundrobin0_request[1]) begin
+                    roundrobin0_grant <= 1'd1;
                 end else begin
-                    if (basesoc_roundrobin0_request[2]) begin
-                        basesoc_roundrobin0_grant <= 2'd2;
+                    if (roundrobin0_request[2]) begin
+                        roundrobin0_grant <= 2'd2;
                     end else begin
-                        if (basesoc_roundrobin0_request[3]) begin
-                            basesoc_roundrobin0_grant <= 2'd3;
+                        if (roundrobin0_request[3]) begin
+                            roundrobin0_grant <= 2'd3;
                         end
                     end
                 end
             end
             1'd1: begin
-                if (basesoc_roundrobin0_request[2]) begin
-                    basesoc_roundrobin0_grant <= 2'd2;
+                if (roundrobin0_request[2]) begin
+                    roundrobin0_grant <= 2'd2;
                 end else begin
-                    if (basesoc_roundrobin0_request[3]) begin
-                        basesoc_roundrobin0_grant <= 2'd3;
+                    if (roundrobin0_request[3]) begin
+                        roundrobin0_grant <= 2'd3;
                     end else begin
-                        if (basesoc_roundrobin0_request[0]) begin
-                            basesoc_roundrobin0_grant <= 1'd0;
+                        if (roundrobin0_request[0]) begin
+                            roundrobin0_grant <= 1'd0;
                         end
                     end
                 end
             end
             2'd2: begin
-                if (basesoc_roundrobin0_request[3]) begin
-                    basesoc_roundrobin0_grant <= 2'd3;
+                if (roundrobin0_request[3]) begin
+                    roundrobin0_grant <= 2'd3;
                 end else begin
-                    if (basesoc_roundrobin0_request[0]) begin
-                        basesoc_roundrobin0_grant <= 1'd0;
+                    if (roundrobin0_request[0]) begin
+                        roundrobin0_grant <= 1'd0;
                     end else begin
-                        if (basesoc_roundrobin0_request[1]) begin
-                            basesoc_roundrobin0_grant <= 1'd1;
+                        if (roundrobin0_request[1]) begin
+                            roundrobin0_grant <= 1'd1;
                         end
                     end
                 end
             end
             2'd3: begin
-                if (basesoc_roundrobin0_request[0]) begin
-                    basesoc_roundrobin0_grant <= 1'd0;
+                if (roundrobin0_request[0]) begin
+                    roundrobin0_grant <= 1'd0;
                 end else begin
-                    if (basesoc_roundrobin0_request[1]) begin
-                        basesoc_roundrobin0_grant <= 1'd1;
+                    if (roundrobin0_request[1]) begin
+                        roundrobin0_grant <= 1'd1;
                     end else begin
-                        if (basesoc_roundrobin0_request[2]) begin
-                            basesoc_roundrobin0_grant <= 2'd2;
+                        if (roundrobin0_request[2]) begin
+                            roundrobin0_grant <= 2'd2;
                         end
                     end
                 end
             end
         endcase
     end
-    if (basesoc_roundrobin1_ce) begin
-        case (basesoc_roundrobin1_grant)
+    if (roundrobin1_ce) begin
+        case (roundrobin1_grant)
             1'd0: begin
-                if (basesoc_roundrobin1_request[1]) begin
-                    basesoc_roundrobin1_grant <= 1'd1;
+                if (roundrobin1_request[1]) begin
+                    roundrobin1_grant <= 1'd1;
                 end else begin
-                    if (basesoc_roundrobin1_request[2]) begin
-                        basesoc_roundrobin1_grant <= 2'd2;
+                    if (roundrobin1_request[2]) begin
+                        roundrobin1_grant <= 2'd2;
                     end else begin
-                        if (basesoc_roundrobin1_request[3]) begin
-                            basesoc_roundrobin1_grant <= 2'd3;
+                        if (roundrobin1_request[3]) begin
+                            roundrobin1_grant <= 2'd3;
                         end
                     end
                 end
             end
             1'd1: begin
-                if (basesoc_roundrobin1_request[2]) begin
-                    basesoc_roundrobin1_grant <= 2'd2;
+                if (roundrobin1_request[2]) begin
+                    roundrobin1_grant <= 2'd2;
                 end else begin
-                    if (basesoc_roundrobin1_request[3]) begin
-                        basesoc_roundrobin1_grant <= 2'd3;
+                    if (roundrobin1_request[3]) begin
+                        roundrobin1_grant <= 2'd3;
                     end else begin
-                        if (basesoc_roundrobin1_request[0]) begin
-                            basesoc_roundrobin1_grant <= 1'd0;
+                        if (roundrobin1_request[0]) begin
+                            roundrobin1_grant <= 1'd0;
                         end
                     end
                 end
             end
             2'd2: begin
-                if (basesoc_roundrobin1_request[3]) begin
-                    basesoc_roundrobin1_grant <= 2'd3;
+                if (roundrobin1_request[3]) begin
+                    roundrobin1_grant <= 2'd3;
                 end else begin
-                    if (basesoc_roundrobin1_request[0]) begin
-                        basesoc_roundrobin1_grant <= 1'd0;
+                    if (roundrobin1_request[0]) begin
+                        roundrobin1_grant <= 1'd0;
                     end else begin
-                        if (basesoc_roundrobin1_request[1]) begin
-                            basesoc_roundrobin1_grant <= 1'd1;
+                        if (roundrobin1_request[1]) begin
+                            roundrobin1_grant <= 1'd1;
                         end
                     end
                 end
             end
             2'd3: begin
-                if (basesoc_roundrobin1_request[0]) begin
-                    basesoc_roundrobin1_grant <= 1'd0;
+                if (roundrobin1_request[0]) begin
+                    roundrobin1_grant <= 1'd0;
                 end else begin
-                    if (basesoc_roundrobin1_request[1]) begin
-                        basesoc_roundrobin1_grant <= 1'd1;
+                    if (roundrobin1_request[1]) begin
+                        roundrobin1_grant <= 1'd1;
                     end else begin
-                        if (basesoc_roundrobin1_request[2]) begin
-                            basesoc_roundrobin1_grant <= 2'd2;
+                        if (roundrobin1_request[2]) begin
+                            roundrobin1_grant <= 2'd2;
                         end
                     end
                 end
             end
         endcase
     end
-    if (basesoc_roundrobin2_ce) begin
-        case (basesoc_roundrobin2_grant)
+    if (roundrobin2_ce) begin
+        case (roundrobin2_grant)
             1'd0: begin
-                if (basesoc_roundrobin2_request[1]) begin
-                    basesoc_roundrobin2_grant <= 1'd1;
+                if (roundrobin2_request[1]) begin
+                    roundrobin2_grant <= 1'd1;
                 end else begin
-                    if (basesoc_roundrobin2_request[2]) begin
-                        basesoc_roundrobin2_grant <= 2'd2;
+                    if (roundrobin2_request[2]) begin
+                        roundrobin2_grant <= 2'd2;
                     end else begin
-                        if (basesoc_roundrobin2_request[3]) begin
-                            basesoc_roundrobin2_grant <= 2'd3;
+                        if (roundrobin2_request[3]) begin
+                            roundrobin2_grant <= 2'd3;
                         end
                     end
                 end
             end
             1'd1: begin
-                if (basesoc_roundrobin2_request[2]) begin
-                    basesoc_roundrobin2_grant <= 2'd2;
+                if (roundrobin2_request[2]) begin
+                    roundrobin2_grant <= 2'd2;
                 end else begin
-                    if (basesoc_roundrobin2_request[3]) begin
-                        basesoc_roundrobin2_grant <= 2'd3;
+                    if (roundrobin2_request[3]) begin
+                        roundrobin2_grant <= 2'd3;
                     end else begin
-                        if (basesoc_roundrobin2_request[0]) begin
-                            basesoc_roundrobin2_grant <= 1'd0;
+                        if (roundrobin2_request[0]) begin
+                            roundrobin2_grant <= 1'd0;
                         end
                     end
                 end
             end
             2'd2: begin
-                if (basesoc_roundrobin2_request[3]) begin
-                    basesoc_roundrobin2_grant <= 2'd3;
+                if (roundrobin2_request[3]) begin
+                    roundrobin2_grant <= 2'd3;
                 end else begin
-                    if (basesoc_roundrobin2_request[0]) begin
-                        basesoc_roundrobin2_grant <= 1'd0;
+                    if (roundrobin2_request[0]) begin
+                        roundrobin2_grant <= 1'd0;
                     end else begin
-                        if (basesoc_roundrobin2_request[1]) begin
-                            basesoc_roundrobin2_grant <= 1'd1;
+                        if (roundrobin2_request[1]) begin
+                            roundrobin2_grant <= 1'd1;
                         end
                     end
                 end
             end
             2'd3: begin
-                if (basesoc_roundrobin2_request[0]) begin
-                    basesoc_roundrobin2_grant <= 1'd0;
+                if (roundrobin2_request[0]) begin
+                    roundrobin2_grant <= 1'd0;
                 end else begin
-                    if (basesoc_roundrobin2_request[1]) begin
-                        basesoc_roundrobin2_grant <= 1'd1;
+                    if (roundrobin2_request[1]) begin
+                        roundrobin2_grant <= 1'd1;
                     end else begin
-                        if (basesoc_roundrobin2_request[2]) begin
-                            basesoc_roundrobin2_grant <= 2'd2;
+                        if (roundrobin2_request[2]) begin
+                            roundrobin2_grant <= 2'd2;
                         end
                     end
                 end
             end
         endcase
     end
-    if (basesoc_roundrobin3_ce) begin
-        case (basesoc_roundrobin3_grant)
+    if (roundrobin3_ce) begin
+        case (roundrobin3_grant)
             1'd0: begin
-                if (basesoc_roundrobin3_request[1]) begin
-                    basesoc_roundrobin3_grant <= 1'd1;
+                if (roundrobin3_request[1]) begin
+                    roundrobin3_grant <= 1'd1;
                 end else begin
-                    if (basesoc_roundrobin3_request[2]) begin
-                        basesoc_roundrobin3_grant <= 2'd2;
+                    if (roundrobin3_request[2]) begin
+                        roundrobin3_grant <= 2'd2;
                     end else begin
-                        if (basesoc_roundrobin3_request[3]) begin
-                            basesoc_roundrobin3_grant <= 2'd3;
+                        if (roundrobin3_request[3]) begin
+                            roundrobin3_grant <= 2'd3;
                         end
                     end
                 end
             end
             1'd1: begin
-                if (basesoc_roundrobin3_request[2]) begin
-                    basesoc_roundrobin3_grant <= 2'd2;
+                if (roundrobin3_request[2]) begin
+                    roundrobin3_grant <= 2'd2;
                 end else begin
-                    if (basesoc_roundrobin3_request[3]) begin
-                        basesoc_roundrobin3_grant <= 2'd3;
+                    if (roundrobin3_request[3]) begin
+                        roundrobin3_grant <= 2'd3;
                     end else begin
-                        if (basesoc_roundrobin3_request[0]) begin
-                            basesoc_roundrobin3_grant <= 1'd0;
+                        if (roundrobin3_request[0]) begin
+                            roundrobin3_grant <= 1'd0;
                         end
                     end
                 end
             end
             2'd2: begin
-                if (basesoc_roundrobin3_request[3]) begin
-                    basesoc_roundrobin3_grant <= 2'd3;
+                if (roundrobin3_request[3]) begin
+                    roundrobin3_grant <= 2'd3;
                 end else begin
-                    if (basesoc_roundrobin3_request[0]) begin
-                        basesoc_roundrobin3_grant <= 1'd0;
+                    if (roundrobin3_request[0]) begin
+                        roundrobin3_grant <= 1'd0;
                     end else begin
-                        if (basesoc_roundrobin3_request[1]) begin
-                            basesoc_roundrobin3_grant <= 1'd1;
+                        if (roundrobin3_request[1]) begin
+                            roundrobin3_grant <= 1'd1;
                         end
                     end
                 end
             end
             2'd3: begin
-                if (basesoc_roundrobin3_request[0]) begin
-                    basesoc_roundrobin3_grant <= 1'd0;
+                if (roundrobin3_request[0]) begin
+                    roundrobin3_grant <= 1'd0;
                 end else begin
-                    if (basesoc_roundrobin3_request[1]) begin
-                        basesoc_roundrobin3_grant <= 1'd1;
+                    if (roundrobin3_request[1]) begin
+                        roundrobin3_grant <= 1'd1;
                     end else begin
-                        if (basesoc_roundrobin3_request[2]) begin
-                            basesoc_roundrobin3_grant <= 2'd2;
+                        if (roundrobin3_request[2]) begin
+                            roundrobin3_grant <= 2'd2;
                         end
                     end
                 end
             end
         endcase
     end
-    basesoc_litedramwishbone2native_state <= basesoc_litedramwishbone2native_next_state;
+    litedramwishbone2native_state <= litedramwishbone2native_next_state;
     if (basesoc_aborted_litedramwishbone2native_next_value_ce) begin
         basesoc_aborted <= basesoc_aborted_litedramwishbone2native_next_value;
     end
@@ -8780,13 +9112,13 @@ always @(posedge sys_clk) begin
             basesoc_videoframebuffer_dma_fifo_level0 <= (basesoc_videoframebuffer_dma_fifo_level0 - 1'd1);
         end
     end
-    basesoc_videoframebuffer_litedramdmareader_state <= basesoc_videoframebuffer_litedramdmareader_next_state;
+    videoframebuffer_litedramdmareader_state <= videoframebuffer_litedramdmareader_next_state;
     if (basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value_ce) begin
         basesoc_videoframebuffer_litedramdmareader_offset <= basesoc_videoframebuffer_litedramdmareader_offset_litedramdmareader_next_value;
     end
     if (basesoc_videoframebuffer_litedramdmareader_reset) begin
         basesoc_videoframebuffer_litedramdmareader_offset <= 24'd0;
-        basesoc_videoframebuffer_litedramdmareader_state <= 2'd0;
+        videoframebuffer_litedramdmareader_state <= 2'd0;
     end
     if ((basesoc_videoframebuffer_conv_converter_source_valid & basesoc_videoframebuffer_conv_converter_source_ready)) begin
         if (basesoc_videoframebuffer_conv_converter_last) begin
@@ -9032,7 +9364,7 @@ always @(posedge sys_clk) begin
     if (basesoc_tx_enable) begin
         {basesoc_tx_tick, basesoc_tx_phase} <= (basesoc_tx_phase + 28'd150384008);
     end
-    basesoc_rs232phytx_state <= basesoc_rs232phytx_next_state;
+    rs232phytx_state <= rs232phytx_next_state;
     if (basesoc_tx_count_rs232phytx_next_value_ce0) begin
         basesoc_tx_count <= basesoc_tx_count_rs232phytx_next_value0;
     end
@@ -9047,7 +9379,7 @@ always @(posedge sys_clk) begin
     if (basesoc_rx_enable) begin
         {basesoc_rx_tick, basesoc_rx_phase} <= (basesoc_rx_phase + 28'd150384008);
     end
-    basesoc_rs232phyrx_state <= basesoc_rs232phyrx_next_state;
+    rs232phyrx_state <= rs232phyrx_next_state;
     if (basesoc_rx_count_rs232phyrx_next_value_ce0) begin
         basesoc_rx_count <= basesoc_rx_count_rs232phyrx_next_value0;
     end
@@ -9112,15 +9444,15 @@ always @(posedge sys_clk) begin
             basesoc_uart_rx_fifo_level0 <= (basesoc_uart_rx_fifo_level0 - 1'd1);
         end
     end
-    basesoc_wishbone2csr_state <= basesoc_wishbone2csr_next_state;
-    if (basesoc_dat_w_wishbone2csr_next_value_ce0) begin
-        basesoc_dat_w <= basesoc_dat_w_wishbone2csr_next_value0;
+    wishbone2csr_state <= wishbone2csr_next_state;
+    if (interface1_dat_w_wishbone2csr_next_value_ce0) begin
+        interface1_dat_w <= interface1_dat_w_wishbone2csr_next_value0;
     end
-    if (basesoc_adr_wishbone2csr_next_value_ce1) begin
-        basesoc_adr <= basesoc_adr_wishbone2csr_next_value1;
+    if (interface1_adr_wishbone2csr_next_value_ce1) begin
+        interface1_adr <= interface1_adr_wishbone2csr_next_value1;
     end
-    if (basesoc_we_wishbone2csr_next_value_ce2) begin
-        basesoc_we <= basesoc_we_wishbone2csr_next_value2;
+    if (interface1_we_wishbone2csr_next_value_ce2) begin
+        interface1_we <= interface1_we_wishbone2csr_next_value2;
     end
     csr_bankarray_interface0_bank_bus_dat_r <= 1'd0;
     if (csr_bankarray_csrbank0_sel) begin
@@ -10031,46 +10363,48 @@ always @(posedge sys_clk) begin
         basesoc_uart_rx_fifo_level0 <= 5'd0;
         basesoc_uart_rx_fifo_produce <= 4'd0;
         basesoc_uart_rx_fifo_consume <= 4'd0;
-        basesoc_we <= 1'd0;
+        converter0_count <= 2'd0;
+        converter1_count <= 2'd0;
+        interface1_we <= 1'd0;
         grant <= 1'd0;
-        slave_sel_r <= 7'd0;
+        slave_sel_r <= 9'd0;
         count <= 20'd1000000;
         csr_bankarray_sel_r <= 1'd0;
-        basesoc_refresher_state <= 2'd0;
-        basesoc_bankmachine0_state <= 3'd0;
-        basesoc_bankmachine1_state <= 3'd0;
-        basesoc_bankmachine2_state <= 3'd0;
-        basesoc_bankmachine3_state <= 3'd0;
-        basesoc_multiplexer_state <= 3'd0;
-        basesoc_roundrobin0_grant <= 2'd0;
-        basesoc_roundrobin1_grant <= 2'd0;
-        basesoc_roundrobin2_grant <= 2'd0;
-        basesoc_roundrobin3_grant <= 2'd0;
-        basesoc_new_master_wdata_ready0 <= 1'd0;
-        basesoc_new_master_wdata_ready1 <= 1'd0;
-        basesoc_new_master_wdata_ready2 <= 1'd0;
-        basesoc_new_master_wdata_ready3 <= 1'd0;
-        basesoc_new_master_rdata_valid0 <= 1'd0;
-        basesoc_new_master_rdata_valid1 <= 1'd0;
-        basesoc_new_master_rdata_valid2 <= 1'd0;
-        basesoc_new_master_rdata_valid3 <= 1'd0;
-        basesoc_new_master_rdata_valid4 <= 1'd0;
-        basesoc_new_master_rdata_valid5 <= 1'd0;
-        basesoc_new_master_rdata_valid6 <= 1'd0;
-        basesoc_new_master_rdata_valid7 <= 1'd0;
-        basesoc_new_master_rdata_valid8 <= 1'd0;
-        basesoc_new_master_rdata_valid9 <= 1'd0;
-        basesoc_new_master_rdata_valid10 <= 1'd0;
-        basesoc_new_master_rdata_valid11 <= 1'd0;
-        basesoc_new_master_rdata_valid12 <= 1'd0;
-        basesoc_new_master_rdata_valid13 <= 1'd0;
-        basesoc_new_master_rdata_valid14 <= 1'd0;
-        basesoc_new_master_rdata_valid15 <= 1'd0;
-        basesoc_litedramwishbone2native_state <= 2'd0;
-        basesoc_videoframebuffer_litedramdmareader_state <= 2'd0;
-        basesoc_rs232phytx_state <= 1'd0;
-        basesoc_rs232phyrx_state <= 1'd0;
-        basesoc_wishbone2csr_state <= 2'd0;
+        refresher_state <= 2'd0;
+        bankmachine0_state <= 3'd0;
+        bankmachine1_state <= 3'd0;
+        bankmachine2_state <= 3'd0;
+        bankmachine3_state <= 3'd0;
+        multiplexer_state <= 3'd0;
+        roundrobin0_grant <= 2'd0;
+        roundrobin1_grant <= 2'd0;
+        roundrobin2_grant <= 2'd0;
+        roundrobin3_grant <= 2'd0;
+        new_master_wdata_ready0 <= 1'd0;
+        new_master_wdata_ready1 <= 1'd0;
+        new_master_wdata_ready2 <= 1'd0;
+        new_master_wdata_ready3 <= 1'd0;
+        new_master_rdata_valid0 <= 1'd0;
+        new_master_rdata_valid1 <= 1'd0;
+        new_master_rdata_valid2 <= 1'd0;
+        new_master_rdata_valid3 <= 1'd0;
+        new_master_rdata_valid4 <= 1'd0;
+        new_master_rdata_valid5 <= 1'd0;
+        new_master_rdata_valid6 <= 1'd0;
+        new_master_rdata_valid7 <= 1'd0;
+        new_master_rdata_valid8 <= 1'd0;
+        new_master_rdata_valid9 <= 1'd0;
+        new_master_rdata_valid10 <= 1'd0;
+        new_master_rdata_valid11 <= 1'd0;
+        new_master_rdata_valid12 <= 1'd0;
+        new_master_rdata_valid13 <= 1'd0;
+        new_master_rdata_valid14 <= 1'd0;
+        new_master_rdata_valid15 <= 1'd0;
+        litedramwishbone2native_state <= 2'd0;
+        videoframebuffer_litedramdmareader_state <= 2'd0;
+        rs232phytx_state <= 1'd0;
+        rs232phyrx_state <= 1'd0;
+        wishbone2csr_state <= 2'd0;
     end
     multiregimpl10_regs0 <= basesoc_videoframebuffer_cdc_cdc_graycounter1_q;
     multiregimpl10_regs1 <= multiregimpl10_regs0;
@@ -10236,27 +10570,32 @@ always @(posedge sys2x_clk) begin
     end
 end
 
-always @(posedge sys_jtag_clk) begin
-    basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_binary <= basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next_binary;
-    basesoc_jtag_uart_phy_tx_cdc_graycounter0_q <= basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_next;
-    basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_binary <= basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next_binary;
-    basesoc_jtag_uart_phy_rx_cdc_graycounter1_q <= basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_next;
-    if (sys_jtag_rst) begin
-        basesoc_jtag_uart_phy_tx_cdc_graycounter0_q <= 3'd0;
-        basesoc_jtag_uart_phy_tx_cdc_graycounter0_q_binary <= 3'd0;
-        basesoc_jtag_uart_phy_rx_cdc_graycounter1_q <= 3'd0;
-        basesoc_jtag_uart_phy_rx_cdc_graycounter1_q_binary <= 3'd0;
+always @(posedge to10216_clk) begin
+    basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_binary <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next_binary;
+    basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_next;
+    if (to10216_rst) begin
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q <= 3'd0;
+        basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter1_q_binary <= 3'd0;
     end
-    multiregimpl13_regs0 <= basesoc_jtag_uart_phy_tx_cdc_graycounter1_q;
-    multiregimpl13_regs1 <= multiregimpl13_regs0;
-    multiregimpl14_regs0 <= basesoc_jtag_uart_phy_rx_cdc_graycounter0_q;
+    multiregimpl12_regs0 <= basesoc_jtag_uart_phy_tx_cdc_cdc_graycounter0_q;
+    multiregimpl12_regs1 <= multiregimpl12_regs0;
+end
+
+always @(posedge to10367_clk) begin
+    basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_binary <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next_binary;
+    basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_next;
+    if (to10367_rst) begin
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q <= 3'd0;
+        basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter1_q_binary <= 3'd0;
+    end
+    multiregimpl14_regs0 <= basesoc_jtag_uart_phy_rx_cdc_cdc_graycounter0_q;
     multiregimpl14_regs1 <= multiregimpl14_regs0;
 end
 
 always @(posedge vid_clk) begin
     basesoc_vtg_source_first <= ((basesoc_vtg_source_payload_hcount == 1'd0) & (basesoc_vtg_source_payload_vcount == 1'd0));
     basesoc_vtg_source_last <= ((basesoc_vtg_source_payload_hcount == basesoc_vtg_hscan) & (basesoc_vtg_source_payload_vcount == basesoc_vtg_vscan));
-    basesoc_clockdomainsrenamer_state <= basesoc_clockdomainsrenamer_next_state;
+    clockdomainsrenamer_state <= clockdomainsrenamer_next_state;
     if (basesoc_vtg_hactive_clockdomainsrenamer_next_value_ce0) begin
         basesoc_vtg_hactive <= basesoc_vtg_hactive_clockdomainsrenamer_next_value0;
     end
@@ -10290,17 +10629,17 @@ always @(posedge vid_clk) begin
         basesoc_vtg_source_payload_vcount <= 12'd0;
         basesoc_vtg_hactive <= 1'd0;
         basesoc_vtg_vactive <= 1'd0;
-        basesoc_clockdomainsrenamer_state <= 1'd0;
+        clockdomainsrenamer_state <= 1'd0;
     end
     basesoc_videoframebuffer_cdc_cdc_graycounter1_q_binary <= basesoc_videoframebuffer_cdc_cdc_graycounter1_q_next_binary;
     basesoc_videoframebuffer_cdc_cdc_graycounter1_q <= basesoc_videoframebuffer_cdc_cdc_graycounter1_q_next;
-    basesoc_videoframebuffer_resetinserter_state <= basesoc_videoframebuffer_resetinserter_next_state;
+    videoframebuffer_resetinserter_state <= videoframebuffer_resetinserter_next_state;
     if (basesoc_videoframebuffer_first_resetinserter_next_value_ce) begin
         basesoc_videoframebuffer_first <= basesoc_videoframebuffer_first_resetinserter_next_value;
     end
     if (basesoc_videoframebuffer_fsm_reset) begin
         basesoc_videoframebuffer_first <= 1'd0;
-        basesoc_videoframebuffer_resetinserter_state <= 1'd0;
+        videoframebuffer_resetinserter_state <= 1'd0;
     end
     if (vid_rst) begin
         basesoc_vtg_source_payload_hsync <= 1'd0;
@@ -10314,8 +10653,8 @@ always @(posedge vid_clk) begin
         basesoc_videoframebuffer_cdc_cdc_graycounter1_q <= 3'd0;
         basesoc_videoframebuffer_cdc_cdc_graycounter1_q_binary <= 3'd0;
         basesoc_videoframebuffer_first <= 1'd0;
-        basesoc_clockdomainsrenamer_state <= 1'd0;
-        basesoc_videoframebuffer_resetinserter_state <= 1'd0;
+        clockdomainsrenamer_state <= 1'd0;
+        videoframebuffer_resetinserter_state <= 1'd0;
     end
     multiregimpl0_regs0 <= basesoc_vtg_enable_storage;
     multiregimpl0_regs1 <= multiregimpl0_regs0;
@@ -10347,10 +10686,10 @@ end
 //------------------------------------------------------------------------------
 
 //------------------------------------------------------------------------------
-// Memory rom: 5045-words x 32-bit
+// Memory rom: 5035-words x 32-bit
 //------------------------------------------------------------------------------
 // Port 0 | Read: Sync  | Write: ---- | 
-reg [31:0] rom[0:5044];
+reg [31:0] rom[0:5034];
 initial begin
 	$readmemh("litex_rom.init", rom);
 end
@@ -10608,16 +10947,16 @@ cyclonev_jtag cyclonev_jtag(
 reg [9:0] storage_7[0:3];
 reg [9:0] storage_7_dat0;
 reg [9:0] storage_7_dat1;
-always @(posedge sys_jtag_clk) begin
-	if (basesoc_jtag_uart_phy_tx_cdc_wrport_we)
-		storage_7[basesoc_jtag_uart_phy_tx_cdc_wrport_adr] <= basesoc_jtag_uart_phy_tx_cdc_wrport_dat_w;
-	storage_7_dat0 <= storage_7[basesoc_jtag_uart_phy_tx_cdc_wrport_adr];
+always @(posedge from10216_clk) begin
+	if (basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_we)
+		storage_7[basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_adr] <= basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_dat_w;
+	storage_7_dat0 <= storage_7[basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_adr];
 end
-always @(posedge jtag_clk) begin
-	storage_7_dat1 <= storage_7[basesoc_jtag_uart_phy_tx_cdc_rdport_adr];
+always @(posedge to10216_clk) begin
+	storage_7_dat1 <= storage_7[basesoc_jtag_uart_phy_tx_cdc_cdc_rdport_adr];
 end
-assign basesoc_jtag_uart_phy_tx_cdc_wrport_dat_r = storage_7_dat0;
-assign basesoc_jtag_uart_phy_tx_cdc_rdport_dat_r = storage_7_dat1;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_wrport_dat_r = storage_7_dat0;
+assign basesoc_jtag_uart_phy_tx_cdc_cdc_rdport_dat_r = storage_7_dat1;
 
 
 //------------------------------------------------------------------------------
@@ -10628,16 +10967,16 @@ assign basesoc_jtag_uart_phy_tx_cdc_rdport_dat_r = storage_7_dat1;
 reg [9:0] storage_8[0:3];
 reg [9:0] storage_8_dat0;
 reg [9:0] storage_8_dat1;
-always @(posedge jtag_clk) begin
-	if (basesoc_jtag_uart_phy_rx_cdc_wrport_we)
-		storage_8[basesoc_jtag_uart_phy_rx_cdc_wrport_adr] <= basesoc_jtag_uart_phy_rx_cdc_wrport_dat_w;
-	storage_8_dat0 <= storage_8[basesoc_jtag_uart_phy_rx_cdc_wrport_adr];
+always @(posedge from10367_clk) begin
+	if (basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_we)
+		storage_8[basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_adr] <= basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_dat_w;
+	storage_8_dat0 <= storage_8[basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_adr];
 end
-always @(posedge sys_jtag_clk) begin
-	storage_8_dat1 <= storage_8[basesoc_jtag_uart_phy_rx_cdc_rdport_adr];
+always @(posedge to10367_clk) begin
+	storage_8_dat1 <= storage_8[basesoc_jtag_uart_phy_rx_cdc_cdc_rdport_adr];
 end
-assign basesoc_jtag_uart_phy_rx_cdc_wrport_dat_r = storage_8_dat0;
-assign basesoc_jtag_uart_phy_rx_cdc_rdport_dat_r = storage_8_dat1;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_wrport_dat_r = storage_8_dat0;
+assign basesoc_jtag_uart_phy_rx_cdc_cdc_rdport_dat_r = storage_8_dat1;
 
 
 //------------------------------------------------------------------------------
@@ -10681,6 +11020,60 @@ end
 assign basesoc_uart_rx_fifo_wrport_dat_r = storage_10_dat0;
 assign basesoc_uart_rx_fifo_rdport_dat_r = storage_10_dat1;
 
+
+//------------------------------------------------------------------------------
+// Instance EXT_ROM_SHIM of EXT_ROM_SHIM Module.
+//------------------------------------------------------------------------------
+EXT_ROM_SHIM EXT_ROM_SHIM(
+	// Inputs.
+	.ext_ACK        (EXT_ROM_ACK),
+	.ext_DAT_I      (EXT_ROM_DAT_I),
+	.ext_ERR        (EXT_ROM_ERR),
+	.wishbone_ADR   (ROM_bus_adr),
+	.wishbone_CYC   (ROM_bus_cyc),
+	.wishbone_DAT_I (ROM_bus_dat_w),
+	.wishbone_SEL   (ROM_bus_sel),
+	.wishbone_STB   (ROM_bus_stb),
+	.wishbone_WE    (ROM_bus_we),
+
+	// Outputs.
+	.ext_ADR        (EXT_ROM_ADR),
+	.ext_CYC        (EXT_ROM_CYC),
+	.ext_DAT_O      (EXT_ROM_DAT_O),
+	.ext_SEL        (EXT_ROM_SEL),
+	.ext_STB        (EXT_ROM_STB),
+	.ext_WE         (EXT_ROM_WE),
+	.wishbone_ACK   (ROM_bus_ack),
+	.wishbone_DAT_O (ROM_bus_dat_r),
+	.wishbone_ERR   (ROM_bus_err)
+);
+
+//------------------------------------------------------------------------------
+// Instance EXT_RAM_SHIM of EXT_RAM_SHIM Module.
+//------------------------------------------------------------------------------
+EXT_RAM_SHIM EXT_RAM_SHIM(
+	// Inputs.
+	.ext_ACK        (EXT_RAM_ACK),
+	.ext_DAT_I      (EXT_RAM_DAT_I),
+	.ext_ERR        (EXT_RAM_ERR),
+	.wishbone_ADR   (RAM_bus_adr),
+	.wishbone_CYC   (RAM_bus_cyc),
+	.wishbone_DAT_I (RAM_bus_dat_w),
+	.wishbone_SEL   (RAM_bus_sel),
+	.wishbone_STB   (RAM_bus_stb),
+	.wishbone_WE    (RAM_bus_we),
+
+	// Outputs.
+	.ext_ADR        (EXT_RAM_ADR),
+	.ext_CYC        (EXT_RAM_CYC),
+	.ext_DAT_O      (EXT_RAM_DAT_O),
+	.ext_SEL        (EXT_RAM_SEL),
+	.ext_STB        (EXT_RAM_STB),
+	.ext_WE         (EXT_RAM_WE),
+	.wishbone_ACK   (RAM_bus_ack),
+	.wishbone_DAT_O (RAM_bus_dat_r),
+	.wishbone_ERR   (RAM_bus_err)
+);
 
 //------------------------------------------------------------------------------
 // Instance VexRiscvLitexSmpCluster_Cc1_Iw64Is4096Iy1_Dw64Ds4096Dy1_ITs4DTs4_Ldw32_Ood_Fpu4_Hb1_Rvc of VexRiscvLitexSmpCluster_Cc1_Iw64Is4096Iy1_Dw64Ds4096Dy1_ITs4DTs4_Ldw32_Ood_Fpu4_Hb1_Rvc Module.
@@ -10793,8 +11186,120 @@ DFF ars_cd_jtag_ff1(
 	.q    (jtag_rst)
 );
 
+//------------------------------------------------------------------------------
+// Instance ars_cd_from10216_ff0 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_from10216_ff0(
+	// Inputs.
+	.clk  (from10216_clk),
+	.clrn (1'd1),
+	.d    (1'd0),
+	.prn  ((~basesoc_jtag_uart_phy_tx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (ars_cd_from10216_rst_meta)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_from10216_ff1 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_from10216_ff1(
+	// Inputs.
+	.clk  (from10216_clk),
+	.clrn (1'd1),
+	.d    (ars_cd_from10216_rst_meta),
+	.prn  ((~basesoc_jtag_uart_phy_tx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (from10216_rst)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_to10216_ff0 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_to10216_ff0(
+	// Inputs.
+	.clk  (to10216_clk),
+	.clrn (1'd1),
+	.d    (1'd0),
+	.prn  ((~basesoc_jtag_uart_phy_tx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (ars_cd_to10216_rst_meta)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_to10216_ff1 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_to10216_ff1(
+	// Inputs.
+	.clk  (to10216_clk),
+	.clrn (1'd1),
+	.d    (ars_cd_to10216_rst_meta),
+	.prn  ((~basesoc_jtag_uart_phy_tx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (to10216_rst)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_from10367_ff0 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_from10367_ff0(
+	// Inputs.
+	.clk  (from10367_clk),
+	.clrn (1'd1),
+	.d    (1'd0),
+	.prn  ((~basesoc_jtag_uart_phy_rx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (ars_cd_from10367_rst_meta)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_from10367_ff1 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_from10367_ff1(
+	// Inputs.
+	.clk  (from10367_clk),
+	.clrn (1'd1),
+	.d    (ars_cd_from10367_rst_meta),
+	.prn  ((~basesoc_jtag_uart_phy_rx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (from10367_rst)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_to10367_ff0 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_to10367_ff0(
+	// Inputs.
+	.clk  (to10367_clk),
+	.clrn (1'd1),
+	.d    (1'd0),
+	.prn  ((~basesoc_jtag_uart_phy_rx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (ars_cd_to10367_rst_meta)
+);
+
+//------------------------------------------------------------------------------
+// Instance ars_cd_to10367_ff1 of DFF Module.
+//------------------------------------------------------------------------------
+DFF ars_cd_to10367_ff1(
+	// Inputs.
+	.clk  (to10367_clk),
+	.clrn (1'd1),
+	.d    (ars_cd_to10367_rst_meta),
+	.prn  ((~basesoc_jtag_uart_phy_rx_cdc_cd_rst)),
+
+	// Outputs.
+	.q    (to10367_rst)
+);
+
 endmodule
 
 // -----------------------------------------------------------------------------
-//  Auto-Generated by LiteX on 2023-12-02 17:10:47.
+//  Auto-Generated by LiteX on 2025-06-09 21:59:27.
 //------------------------------------------------------------------------------

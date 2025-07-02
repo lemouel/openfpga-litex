@@ -150,6 +150,30 @@ class Platform(AlteraPlatform):
                 Subsignal("date_bcd", Pins(32)),
                 Subsignal("time_bcd", Pins(32)),
             ),
+
+            ("EXT_ROM", 0,
+                Subsignal("CYC", 0, Pins(1)),
+                Subsignal("STB", 0, Pins(1)),
+                Subsignal("SEL", 0, Pins(1)),
+                Subsignal("WE", 0, Pins(1)),
+                Subsignal("ADR", 0, Pins(15)),
+                Subsignal("DAT_O", 0, Pins(8)),
+                Subsignal("DAT_I", 0, Pins(8)),
+                Subsignal("ACK", 0, Pins(1)),
+                Subsignal("ERR", 0, Pins(1)),
+            ),
+
+            ("EXT_RAM", 0,
+                Subsignal("CYC", 0, Pins(1)),
+                Subsignal("STB", 0, Pins(1)),
+                Subsignal("SEL", 0, Pins(1)),
+                Subsignal("WE", 0, Pins(1)),
+                Subsignal("ADR", 0, Pins(13)),
+                Subsignal("DAT_O", 0, Pins(8)),
+                Subsignal("DAT_I", 0, Pins(8)),
+                Subsignal("ACK", 0, Pins(1)),
+                Subsignal("ERR", 0, Pins(1)),
+            ),
         ]
         _connectors = []
 

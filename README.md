@@ -7,7 +7,8 @@ The core is not intended for use by end users directly, but for developers, who 
 ## Features
 
 * Full input handing
-* ~~Cart slot and link port access~~ - `Coming soon`
+* ~~link port access~~ - `Coming soon`
+* DMG/MGB/CGB compatible [cartridge interface](/extra/cartridge/README)
 * Serial bus, with program hot reloading, via USB Blaster JTAG adapter or Analogue Pocket Dev Kit UART cart
 * File access API for load/store - [See Analogue Docs](https://www.analogue.co/developer/docs/core-definition-files/data-json) - `Writing to disk broken in Pocket firmware`
 * Vblank and vsync access; frame counter
@@ -78,6 +79,16 @@ python3 ./litex/litex_term.py --jtag-config=openocd_usb_blaster.cfg --kernel rus
 The kernel program will be uploaded on core reset, so you can either start the core fresh, or reset it from the menu (or configured reset button).
 
 You may opt to send a custom command over UART to your running core that causes reset. This would allow for full automation and deployment of a program when building.
+
+### Cartridge
+
+DMG/MGB/CGB support, no AGB compatibility. The cartridge slot needs to be enabled, in `core.json`, as described in the UART section. The ROM and RAM areas are memory mapped, direct R/W/X access from the RISC-V CPU (w/ 8/16/32-bit access support - LE).
+
+`/extra/cartridge/MBC3` - MBC3 + RTC access routines, live clock display. Use on-screen hints to set time.
+
+`/extra/cartridge/RAM` - run RISC-V code from a Game Boy cartridge! Requires 8KiB of RAM minimum (1 full bank).
+
+The Analogue Developer Key functions are no longer available when the cartridge slot is in DMG/MGB/CGB bus mode (static, synthesis time).
 
 ### Core Settings
 

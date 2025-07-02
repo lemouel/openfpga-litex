@@ -23,15 +23,15 @@ module core_top (
     // switches between 3.3v and 5v mechanically
     // output enable for multibit translators controlled by pic32
 
-    // GBA AD[15:8]
+    // GBA AD[15:8] / GB A[15:8]
     inout  wire [7:0] cart_tran_bank2,
     output wire       cart_tran_bank2_dir,
 
-    // GBA AD[7:0]
+    // GBA AD[7:0] / GB A[7:0]
     inout  wire [7:0] cart_tran_bank3,
     output wire       cart_tran_bank3_dir,
 
-    // GBA A[23:16]
+    // GBA A[23:16] / GB D[7:0]
     inout  wire [7:0] cart_tran_bank1,
     output wire       cart_tran_bank1_dir,
 
@@ -241,19 +241,21 @@ module core_top (
 
   // cart is unused, so set all level translators accordingly
   // directions are 0:IN, 1:OUT
-  // assign cart_tran_bank3         = 8'hzz;
-  // assign cart_tran_bank3_dir     = 1'b0;
+/*
+  assign cart_tran_bank3         = 8'hzz;
+  assign cart_tran_bank3_dir     = 1'b0;
   assign cart_tran_bank2         = 8'hzz;
   assign cart_tran_bank2_dir     = 1'b0;
   assign cart_tran_bank1         = 8'hzz;
   assign cart_tran_bank1_dir     = 1'b0;
-  // assign cart_tran_bank0         = 4'hf;
-  // assign cart_tran_bank0_dir     = 1'b1;
+  assign cart_tran_bank0         = 4'hf;
+  assign cart_tran_bank0_dir     = 1'b1;
+*/
   assign cart_tran_pin30         = 1'b0;  // reset or cs2, we let the hw control it by itself
   assign cart_tran_pin30_dir     = 1'bz;
   assign cart_pin30_pwroff_reset = 1'b0;  // hardware can control this
-  // assign cart_tran_pin31         = 1'bz;  // input
-  // assign cart_tran_pin31_dir     = 1'b0;  // input
+  assign cart_tran_pin31         = 1'bz;  // input
+  assign cart_tran_pin31_dir     = 1'b0;  // input
 
   // link port is input only
   assign port_tran_so            = 1'bz;
@@ -668,9 +670,13 @@ module core_top (
   ////////////////////////////////////////////////////////////////////////////////////////
   // Debug UART
 
-  wire reload_rom_active;
   wire uart_rx;
   wire uart_tx;
+
+  assign uart_rx = 1;
+
+/*
+  wire reload_rom_active;
 
   debug_key debug_key (
       .clk(clk_sys_57_12),
@@ -691,7 +697,7 @@ module core_top (
       .uart_rx(uart_rx),
       .uart_tx(uart_tx)
   );
-
+*/
   ////////////////////////////////////////////////////////////////////////////////////////
   // Chip ID
 
@@ -1019,7 +1025,23 @@ module core_top (
       .sdram_dm(dram_dqm),
       .sdram_dq(dram_dq),
       .sdram_ras_n(dram_ras_n),
-      .sdram_we_n(dram_we_n)
+      .sdram_we_n(dram_we_n),
+
+      .EXT_ROM_CYC(EXT_ROM_CYC),
+      .EXT_ROM_STB(EXT_ROM_STB),
+      .EXT_ROM_WE(EXT_ROM_WE),
+      .EXT_ROM_ADR(EXT_ROM_ADR),
+      .EXT_ROM_DAT_O(EXT_X_ROM_DAT_O),
+      .EXT_ROM_DAT_I(EXT_X_ROM_DAT_I),
+      .EXT_ROM_ACK(EXT_ROM_ACK),
+
+      .EXT_RAM_CYC(EXT_RAM_CYC),
+      .EXT_RAM_STB(EXT_RAM_STB),
+      .EXT_RAM_WE(EXT_RAM_WE),
+      .EXT_RAM_ADR(EXT_RAM_ADR),
+      .EXT_RAM_DAT_O(EXT_X_RAM_DAT_O),
+      .EXT_RAM_DAT_I(EXT_X_RAM_DAT_I),
+      .EXT_RAM_ACK(EXT_RAM_ACK)
   );
 
   // wishbone wishbone (
@@ -1131,6 +1153,70 @@ module core_top (
       .audio_mclk(audio_mclk),
       .audio_lrck(audio_lrck),
       .audio_dac (audio_dac)
+  );
+
+  ////////////////////////////////////////////////////////////////////////////////////////
+  // cartridge
+
+  // ROM
+
+  wire EXT_ROM_CYC;
+  wire EXT_ROM_STB;
+  wire EXT_ROM_WE;
+  wire [14:0] EXT_ROM_ADR;
+  wire [7:0] EXT_X_ROM_DAT_O;
+  wire [7:0] EXT_X_ROM_DAT_I;
+  wire EXT_ROM_ACK;
+
+  // RAM
+
+  wire EXT_RAM_CYC;
+  wire EXT_RAM_STB;
+  wire EXT_RAM_WE;
+  wire [12:0] EXT_RAM_ADR;
+  wire [7:0] EXT_X_RAM_DAT_O;
+  wire [7:0] EXT_X_RAM_DAT_I;
+  wire EXT_RAM_ACK;
+
+  // Game Pak
+
+  cartridge GamePak (
+
+      .CLK(clk_sys_57_12),
+      .RST(reset),
+
+      // ROM
+
+      .EXT_ROM_CYC(EXT_ROM_CYC),
+      .EXT_ROM_STB(EXT_ROM_STB),
+      .EXT_ROM_WE(EXT_ROM_WE),
+      .EXT_ROM_ADR(EXT_ROM_ADR),
+      .EXT_ROM_DAT_O(EXT_X_ROM_DAT_I),
+      .EXT_ROM_DAT_I(EXT_X_ROM_DAT_O),
+      .EXT_ROM_ACK(EXT_ROM_ACK),
+
+      // RAM
+
+      .EXT_RAM_CYC(EXT_RAM_CYC),
+      .EXT_RAM_STB(EXT_RAM_STB),
+      .EXT_RAM_WE(EXT_RAM_WE),
+      .EXT_RAM_ADR(EXT_RAM_ADR),
+      .EXT_RAM_DAT_O(EXT_X_RAM_DAT_I),
+      .EXT_RAM_DAT_I(EXT_X_RAM_DAT_O),
+      .EXT_RAM_ACK(EXT_RAM_ACK),
+
+      // cartridge
+
+      .cartridge_PHI(cart_tran_bank0[7]),
+      .cartridge_nWR(cart_tran_bank0[6]),
+      .cartridge_nRD(cart_tran_bank0[5]),
+      .cartridge_nCS(cart_tran_bank0[4]),
+      .cartridge_A({cart_tran_bank2, cart_tran_bank3}),
+      .cartridge_D(cart_tran_bank1),
+      .AP_LV_bank0_CTL(cart_tran_bank0_dir),
+      .AP_LV_bank1_CTL(cart_tran_bank1_dir),
+      .AP_LV_bank2_CTL(cart_tran_bank2_dir),
+      .AP_LV_bank3_CTL(cart_tran_bank3_dir)
   );
 
   ////////////////////////////////////////////////////////////////////////////////////////

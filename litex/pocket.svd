@@ -3,7 +3,7 @@
 <device schemaVersion="1.1" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance" xs:noNamespaceSchemaLocation="CMSIS-SVD.xsd" >
     <vendor>litex</vendor>
     <name>SOC</name>
-    <description><![CDATA[Litex SoC 2023-12-02 16:49:17]]></description>
+    <description><![CDATA[Litex SoC 2025-06-09 21:58:07]]></description>
 
     <addressUnitBits>8</addressUnitBits>
     <width>32</width>
@@ -2170,6 +2170,16 @@ register to disable individual events.]]></description>
                 <name>EXAMPLE_SLAVE</name>
                 <baseAddress>0x80000000</baseAddress>
                 <size>0x00100000</size>
+            </memoryRegion>
+            <memoryRegion>
+                <name>ROM</name>
+                <baseAddress>0xC0000000</baseAddress>
+                <size>0x00008000</size>
+            </memoryRegion>
+            <memoryRegion>
+                <name>RAM</name>
+                <baseAddress>0xC000A000</baseAddress>
+                <size>0x00002000</size>
             </memoryRegion>
             <memoryRegion>
                 <name>CSR</name>

@@ -35,6 +35,8 @@
 # then falls under the "otherwise noted" category. All submissions are strongly
 # encouraged to use the two-clause BSD license reproduced above.
 
+from __future__ import annotations
+
 from litedram.common import *
 from litedram.modules import _SpeedgradeTimings, _TechnologyTimings, SDRModule
 from litedram.phy.dfi import *
