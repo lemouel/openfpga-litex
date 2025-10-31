@@ -1125,13 +1125,117 @@ module core_top (
 
   assign video_rgb_clock = clk_vid_5_712;
   assign video_rgb_clock_90 = clk_vid_5_712_90deg;
-  assign video_rgb = de_delay ? rgb_delay : 24'h0;
+  assign video_rgb = video_blank ? 24'h0 : (video_litex ? (de_delay ? rgb_delay : 24'h0) : vidout_rgb);
   // Extend DE for two cycles (one at beginning and one at end) to add black bars
   // Could also || in de_delay in this expression but it's technically redundant
-  assign video_de = de || de_delay2;
+  assign video_de = video_litex ? (de || de_delay2) : vidout_de;
   assign video_skip = 0;
-  assign video_vs = vs_delay;
-  assign video_hs = hs_delay;
+  assign video_vs = video_litex ? vs_delay : vidout_vs;
+  assign video_hs = video_litex ? hs_delay : vidout_hs;
+
+  // https://github.com/open-fpga/core-template
+
+  reg video_blank = 1;
+  reg video_litex = 0;
+  reg [7:0] video_sentinel = 0;
+
+  always @(posedge vs_delay or negedge reset_n) begin
+    if(~reset_n) begin
+      video_blank <= 1;
+      video_litex <= 0;
+      video_sentinel <= 0;
+    end else begin
+      if(video_sentinel < 8'hff) begin
+        video_sentinel <= video_sentinel + 1;
+        if(video_sentinel > 50) begin
+          video_blank <= 0;
+        end else if(video_sentinel > 10) begin
+          video_litex <= 1;	// switch = scaler will glitch, keep blanking
+        end
+      end
+    end
+  end
+
+  localparam  VID_V_BPORCH = 'd10;
+  localparam  VID_V_ACTIVE = 'd240;
+  localparam  VID_V_TOTAL = 'd300;
+  localparam  VID_H_BPORCH = 'd10;
+  localparam  VID_H_ACTIVE = 'd268;
+  localparam  VID_H_TOTAL = 'd318;
+
+  reg [15:0]  frame_count;
+
+  reg [9:0]   x_count;
+  reg [9:0]   y_count;
+
+  wire [9:0]  visible_x = x_count - VID_H_BPORCH;
+  wire [9:0]  visible_y = y_count - VID_V_BPORCH;
+
+  reg [23:0]  vidout_rgb;
+  reg         vidout_de, vidout_de_1;
+  reg         vidout_skip;
+  reg         vidout_vs;
+  reg         vidout_hs, vidout_hs_1;
+
+  always @(posedge clk_vid_5_712 or negedge reset_n) begin
+
+    if(~reset_n) begin
+
+      x_count <= 0;
+      y_count <= 0;
+
+    end else begin
+      vidout_de <= 0;
+      vidout_skip <= 0;
+      vidout_vs <= 0;
+      vidout_hs <= 0;
+
+      vidout_hs_1 <= vidout_hs;
+      vidout_de_1 <= vidout_de;
+
+      // x and y counters
+      x_count <= x_count + 1'b1;
+      if(x_count == VID_H_TOTAL-1) begin
+        x_count <= 0;
+
+        y_count <= y_count + 1'b1;
+        if(y_count == VID_V_TOTAL-1) begin
+          y_count <= 0;
+        end
+      end
+
+      // generate sync
+      if(x_count == 0 && y_count == 0) begin
+        // sync signal in back porch
+        // new frame
+        vidout_vs <= 1;
+        frame_count <= frame_count + 1'b1;
+      end
+
+      // we want HS to occur a bit after VS, not on the same cycle
+      if(x_count == 3) begin
+        // sync signal in back porch
+        // new line
+        vidout_hs <= 1;
+      end
+
+      // inactive screen areas are black
+      vidout_rgb <= 24'h0;
+      // generate active video
+      if(x_count >= VID_H_BPORCH && x_count < VID_H_ACTIVE+VID_H_BPORCH) begin
+
+        if(y_count >= VID_V_BPORCH && y_count < VID_V_ACTIVE+VID_V_BPORCH) begin
+          // data enable. this is the active region of the line
+          vidout_de <= 1;
+/*
+          vidout_rgb[23:16] <= 8'h00;
+          vidout_rgb[15:8]  <= 8'h00;
+          vidout_rgb[7:0]   <= 8'h00;
+*/
+        end
+      end
+    end
+  end
 
   ////////////////////////////////////////////////////////////////////////////////////////
   // Sound
