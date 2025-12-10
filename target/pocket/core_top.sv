@@ -251,9 +251,9 @@ module core_top (
   assign cart_tran_bank0         = 4'hf;
   assign cart_tran_bank0_dir     = 1'b1;
 */
-  assign cart_tran_pin30         = 1'b0;  // reset or cs2, we let the hw control it by itself
-  assign cart_tran_pin30_dir     = 1'bz;
-  assign cart_pin30_pwroff_reset = 1'b0;  // hardware can control this
+  assign cart_tran_pin30         = reset_n;  // /RST
+  assign cart_tran_pin30_dir     = 1'b1;
+  assign cart_pin30_pwroff_reset = 1'b1;
   assign cart_tran_pin31         = 1'bz;  // input
   assign cart_tran_pin31_dir     = 1'b0;  // input
 
